@@ -16,6 +16,17 @@ export const SPEC = {
   steerMax: 0.62, steerRate: 5.5, steerBack: 8,
   gears: [13.5, 21, 29, 37, 46, 58],                  // velocidade (m/s) no corte de giro de cada marcha
   hl: 2.28, hw: 0.97,                                  // meia-caixa de colisão
+  drive: 'rwd', rpmLo: 1800, rpmHi: 9000, idle: 950,  // tração e faixa de giro (rpmLo = giro parado em 1ª)
+  down: 4300, shiftT: 0, wheelR: 0.34,                // giro de redução, corte de força na troca (PDK = 0)
+};
+// Civic Type R (FL5): 2.0 turbo, tração dianteira, câmbio manual, ~62% do peso na frente
+export const SPEC_TYPER = {
+  m: 1430, iz: 2350, a: 1.04, b: 1.70, h: 0.48,
+  mu: 1.2, muRear: 1.04, bF: 9, bR: 10, c: 1.55,
+  power: 140000, fLow: 8800, drag: 0.40, roll: 14,
+  steerMax: 0.6, steerRate: 5.5, steerBack: 8,
+  gears: [14, 24, 33, 42, 51, 60], hl: 2.29, hw: 0.95,
+  drive: 'fwd', rpmLo: 1500, rpmHi: 7000, idle: 850, down: 3600, shiftT: 0.22, wheelR: 0.33,
 };
 
 const tire = (alpha, b, c) => Math.sin(c * Math.atan(b * alpha));
@@ -26,7 +37,8 @@ export class Car {
     this.vx = 0; this.vy = 0; this.r = 0;              // velocidade no mundo e guinada
     this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0;
     this.ax = 0; this.ay = 0;                          // acelerações no corpo (filtradas) p/ carga e balanço
-    this.gear = 1; this.rpm = 1000; this.spin = 0;     // spin = patinação traseira 0..1
+    this.gear = 1; this.rpm = 1000; this.spin = 0;     // spin = patinação das rodas de tração 0..1
+    this.fwd = spec.drive === 'fwd'; this.shiftCut = 0; this.wheelRoll = 0;
     this.slipR = 0; this.slipF = 0; this.beta = 0;
     this.input = { gas: 0, brake: 0, steer: 0, hb: 0 };
     this.assist = 0.6;                                  // ajuda de contraesterço (0 = desligada)
@@ -68,8 +80,8 @@ export class Car {
     if (!locked) {
       if (this.thr > 0.01) {
         const top = S.gears[this.gear - 1] || 60;
-        const limiter = this.rpm > 8950 && this.gear === S.gears.length ? 0 : 1;
-        drive = this.thr * Math.min(S.fLow, S.power / Math.max(vx, 5)) * limiter;
+        const limiter = this.rpm > S.rpmHi - 50 && this.gear === S.gears.length ? 0 : 1;
+        drive = this.thr * Math.min(S.fLow, S.power / Math.max(vx, 5)) * limiter * (this.shiftCut > 0 ? 0.12 : 1);
         if (vx > top * 1.02 && this.gear === S.gears.length) drive = 0;
       }
       if (this.brk > 0) {
@@ -78,19 +90,21 @@ export class Car {
       }
     } else if (spd > 0.05) Fxf -= Math.sign(vx) * W * 0.9;
     // patinação: pedir mais força do que o pneu aguenta faz a roda girar em falso
-    const want = Fxr + drive;
-    this.spin = clamp((Math.abs(want) / Math.max(capR, 1) - 0.8) / 0.35, 0, 1) * (drive > 0 ? 1 : 0);
-    Fxr = clamp(want, -capR * 0.98, capR * (0.98 - this.spin * 0.12));
+    // (tração traseira: a traseira escapa; dianteira: o carro sai de frente)
+    const fwd = this.fwd, capD = fwd ? capF : capR, want = (fwd ? Fxf : Fxr) + drive;
+    this.spin = clamp((Math.abs(want) / Math.max(capD, 1) - 0.8) / 0.35, 0, 1) * (drive > 0 ? 1 : 0);
+    const Fxd = clamp(want, -capD * 0.98, capD * (0.98 - this.spin * 0.12));
+    if (fwd) Fxf = Fxd; else Fxr = Fxd;
     // freio de mão: traseira travada desliza (força oposta ao deslizamento)
     let latCapR;
     if (hb) {
       Fxr = -Math.sign(vx) * Math.min(Math.abs(vx) * S.m * 2, capR * 0.55);
       latCapR = capR * 0.32;
     } else {
-      latCapR = Math.sqrt(Math.max(0, capR * capR - Fxr * Fxr)) * (1 - this.spin * 0.55);
+      latCapR = Math.sqrt(Math.max(0, capR * capR - Fxr * Fxr)) * (fwd ? 1 : 1 - this.spin * 0.55);
     }
     Fxf = clamp(Fxf, -capF, capF);
-    const latCapF = Math.sqrt(Math.max(0, capF * capF - Fxf * Fxf));
+    const latCapF = Math.sqrt(Math.max(0, capF * capF - Fxf * Fxf)) * (fwd ? 1 - this.spin * 0.45 : 1);
     // ângulos de deriva dos pneus
     const vxa = Math.max(Math.abs(vx), 1.2), sg = vx >= -0.5 ? 1 : -1;
     const af = Math.atan2(vy + this.r * S.a, vxa) - delta * sg;
@@ -124,21 +138,23 @@ export class Car {
     if (reverse || vx < -0.5) this.gear = -1;
     else {
       if (this.gear < 1) this.gear = 1;
-      const rpmAt = g => 1800 + v / S.gears[g - 1] * 7200;
-      if (rpmAt(this.gear) > 8900 && this.gear < S.gears.length && this.thr > 0.2) this.gear++;
-      else if (this.gear > 1 && rpmAt(this.gear) < 4300) {
+      const rpmAt = g => S.rpmLo + v / S.gears[g - 1] * (S.rpmHi - S.rpmLo);
+      if (rpmAt(this.gear) > S.rpmHi - 100 && this.gear < S.gears.length && this.thr > 0.2) { this.gear++; this.shiftCut = S.shiftT; }
+      else if (this.gear > 1 && rpmAt(this.gear) < S.down) {
         this.gear--; this.downshift = (this.downshift || 0) + 1;
         if (this.thr < 0.5 && v > 6) this.blipT = 0.17;                       // PDK: acelerada automática para igualar o giro
         if (this.thr < 0.2 && v > 8) this.pop = 0.4 + Math.random() * 0.3;
       }
     }
-    const base = this.gear === -1 ? 1800 + Math.abs(vx) / 8 * 4000 : 1800 + v / S.gears[this.gear - 1] * 7200;
-    this.blipT = Math.max(0, (this.blipT || 0) - dt);
-    const tgtRpm = clamp(Math.max(base + this.spin * 3500 + (this.blipT > 0 ? 900 : 0), 950 + this.thr * 1500), 900, 9100);
+    const span = S.rpmHi - S.rpmLo;
+    const base = this.gear === -1 ? S.rpmLo + Math.abs(vx) / 8 * span * 0.55 : S.rpmLo + v / S.gears[this.gear - 1] * span;
+    this.blipT = Math.max(0, (this.blipT || 0) - dt); this.shiftCut = Math.max(0, this.shiftCut - dt);
+    const tgtRpm = clamp(Math.max(base + this.spin * span * 0.486 + (this.blipT > 0 ? span * 0.125 : 0), S.idle + this.thr * 1500), S.idle - 50, S.rpmHi + 100);
     this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * 10);
-    if (this.thr < 0.1 && this.rpm > 7200 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
+    if (this.thr < 0.1 && this.rpm > S.rpmHi * 0.8 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
     this.pop = Math.max(0, this.pop - dt);
-    this.wheelSpin += (vx + this.spin * 25) / 0.34 * dt;
+    this.wheelSpin += (vx + this.spin * 25) / S.wheelR * dt;     // rodas de tração
+    this.wheelRoll += vx / S.wheelR * dt;                         // rodas livres
   }
 
   // pontos da caixa de colisão (cantos e meios)
