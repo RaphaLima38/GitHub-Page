@@ -1,0 +1,114 @@
+// Som do jogo: motor por síntese física (AudioWorklet), pneus, vento, rolagem, cascalho,
+// batidas e ambiente (eco do túnel/cidade). Tudo gerado em tempo real, sem arquivos de áudio.
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const REVERB = { tunel: [2.6, 0.32], noite: [1.2, 0.14], tarde: [0.6, 0.06], dia: [0.5, 0.05] };
+
+export const Snd = {
+  ctx: null, ready: false, muted: false, chans: [], t: 0,
+  async init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    let ctx; try { ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); } catch (e) { return; }
+    this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.9;
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
+    this.master.connect(comp); comp.connect(ctx.destination);
+    this.dry = ctx.createGain(); this.dry.connect(this.master);
+    this.verb = ctx.createConvolver(); this.wet = ctx.createGain(); this.wet.gain.value = 0.05;
+    this.verb.connect(this.wet); this.wet.connect(this.master);
+    this.bus = ctx.createGain(); this.bus.connect(this.dry); this.bus.connect(this.verb);
+    // ruído branco compartilhado
+    const len = ctx.sampleRate * 3, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.noise = buf;
+    this.setTheme(this.theme || 'dia');
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
+    this.ready = true;
+  },
+  noiseSrc() { const s = this.ctx.createBufferSource(); s.buffer = this.noise; s.loop = true; s.loopStart = Math.random(); s.start(0, Math.random() * 2); return s; },
+  filter(type, f, q) { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; },
+  makeChannel(k) {
+    const ctx = this.ctx, pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    pan.connect(this.bus);
+    const ch = { pan, gear: 1, popT: 0 };
+    // motor
+    ch.eg = ctx.createGain(); ch.eg.gain.value = 0; ch.eg.connect(pan);
+    if (this.worklet) {
+      ch.engine = new AudioWorkletNode(ctx, 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11 } });
+      ch.engine.connect(ch.eg);
+    } else {      // reserva para navegadores sem AudioWorklet
+      const lp = this.filter('lowpass', 1200, 3); ch.lp = lp; lp.connect(ch.eg);
+      ch.osc = [ctx.createOscillator(), ctx.createOscillator()]; ch.osc[0].type = 'sawtooth'; ch.osc[1].type = 'square';
+      ch.osc.forEach(o => { o.connect(lp); o.start(); });
+    }
+    // pneus: chiado tonal (três ressonâncias), arrasto, rolagem, vento, cascalho
+    const n1 = this.noiseSrc();
+    ch.sq = [this.filter('bandpass', 850, 14), this.filter('bandpass', 1300, 16), this.filter('bandpass', 1850, 18)];
+    ch.sqG = ctx.createGain(); ch.sqG.gain.value = 0;
+    ch.sq.forEach(f => { n1.connect(f); f.connect(ch.sqG); }); ch.sqG.connect(pan);
+    const n2 = this.noiseSrc();
+    ch.scrub = this.filter('bandpass', 420, 0.9); ch.scrubG = ctx.createGain(); ch.scrubG.gain.value = 0; n2.connect(ch.scrub); ch.scrub.connect(ch.scrubG); ch.scrubG.connect(pan);
+    ch.roll = this.filter('lowpass', 240, 0.7); ch.rollG = ctx.createGain(); ch.rollG.gain.value = 0; n2.connect(ch.roll); ch.roll.connect(ch.rollG); ch.rollG.connect(pan);
+    const n3 = this.noiseSrc();
+    ch.wind = this.filter('highpass', 700, 0.5); ch.windG = ctx.createGain(); ch.windG.gain.value = 0; n3.connect(ch.wind); ch.wind.connect(ch.windG); ch.windG.connect(pan);
+    ch.grav = this.filter('bandpass', 2600, 0.6); ch.gravG = ctx.createGain(); ch.gravG.gain.value = 0; n3.connect(ch.grav); ch.grav.connect(ch.gravG); ch.gravG.connect(pan);
+    return ch;
+  },
+  setTheme(theme) {
+    this.theme = theme; if (!this.ctx) return;
+    const [dur, wet] = REVERB[theme] || REVERB.dia, ctx = this.ctx, len = Math.round(ctx.sampleRate * dur), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2) * (i < ctx.sampleRate * 0.012 ? 0.3 : 1); }
+    this.verb.buffer = ir; this.wet.gain.setTargetAtTime(wet, ctx.currentTime, 0.1);
+  },
+  setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05); },
+  update(cars, two, dt) {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime; this.t += dt;
+    this.chans.forEach((ch, k) => {
+      const c = cars[k];
+      if (!c) { ch.eg.gain.setTargetAtTime(0, t, 0.08); [ch.sqG, ch.scrubG, ch.rollG, ch.windG, ch.gravG].forEach(g => g.gain.setTargetAtTime(0, t, 0.08)); return; }
+      if (ch.pan.pan) ch.pan.pan.setTargetAtTime(two ? (k ? 0.55 : -0.55) : 0, t, 0.1);
+      const spd = c.speed, load = clamp(c.thr * (c.gear === -1 ? 0.7 : 1) + c.spin * 0.15, 0, 1);
+      // motor
+      ch.eg.gain.setTargetAtTime(two ? 0.75 : 1, t, 0.1);
+      if (ch.engine) {
+        ch.engine.parameters.get('rpm').setTargetAtTime(c.rpm, t, 0.012);
+        ch.engine.parameters.get('load').setTargetAtTime(load, t, 0.02);
+        if (c.gear > ch.gear && c.gear > 1 && c.thr > 0.3) ch.engine.port.postMessage({ shift: 1 });
+        if (c.pop > 0 && this.t > ch.popT) { ch.popT = this.t + 0.09 + Math.random() * 0.12; ch.engine.port.postMessage({ pop: Math.min(1, c.pop * 2.2) }); }
+      } else {
+        const f = c.rpm / 20; ch.osc[0].frequency.setTargetAtTime(f, t, 0.02); ch.osc[1].frequency.setTargetAtTime(f * 0.5, t, 0.02);
+        ch.lp.frequency.setTargetAtTime(500 + load * 2500, t, 0.03); ch.eg.gain.setTargetAtTime(0.08 + load * 0.1, t, 0.05);
+      }
+      ch.gear = c.gear;
+      // pneus
+      const slipR = Math.max(0, Math.abs(c.slipR) - 0.1), slipF = Math.max(0, Math.abs(c.slipF) - 0.13);
+      const hb = c.input.hb && spd > 3;
+      const squeal = clamp(slipR * 1.5 + slipF * 1.1 + c.spin * 0.45 + (hb ? 0.35 : 0), 0, 1) * clamp(spd / 9, 0, 1) * (c.surface < 1 ? 0.25 : 1);
+      const wob = Math.sin(this.t * 7.1 + k) * 0.5 + Math.sin(this.t * 13.7 + k * 2) * 0.3;
+      ch.sq.forEach((f, i) => f.frequency.setTargetAtTime([820, 1260, 1800][i] * (1 + wob * 0.06 + clamp(spd / 80, 0, 0.25)), t, 0.05));
+      ch.sqG.gain.setTargetAtTime(squeal * squeal * 0.55, t, 0.04);
+      ch.scrubG.gain.setTargetAtTime(clamp(Math.abs(c.beta) * spd / 25, 0, 1) * 0.18 + (hb ? 0.12 : 0), t, 0.05);
+      ch.rollG.gain.setTargetAtTime(clamp(spd / 55, 0, 1) * 0.22, t, 0.1);
+      ch.windG.gain.setTargetAtTime(Math.pow(clamp(spd / 70, 0, 1), 2) * 0.12, t, 0.15);
+      ch.gravG.gain.setTargetAtTime(c.offroad && spd > 2 ? clamp(spd / 20, 0, 1) * 0.25 * (0.6 + Math.random() * 0.8) : 0, t, 0.03);
+    });
+  },
+  // batida: baque grave + ruído + "clang" metálico, proporcional à força
+  hit(force, kind = 'wall') {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime, v = clamp(force / 14, 0.05, 1), out = ctx.createGain(); out.connect(this.bus);
+    const o = ctx.createOscillator(), og = ctx.createGain(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.25);
+    og.gain.setValueAtTime(0.9 * v, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.32);
+    const s = ctx.createBufferSource(); s.buffer = this.noise; const f = this.filter('lowpass', kind === 'cone' ? 1800 : 1100 + v * 2500, 0.8), g = ctx.createGain();
+    g.gain.setValueAtTime((kind === 'cone' ? 0.25 : 0.7) * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'cone' ? 0.08 : 0.22));
+    s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random()); s.stop(t + 0.3);
+    if (kind !== 'cone' && v > 0.25) for (const [fr, d] of [[523, 0.5], [1187, 0.35], [1994, 0.25], [2870, 0.18]]) {
+      const m = ctx.createOscillator(), mg = ctx.createGain(); m.type = 'triangle'; m.frequency.value = fr * (0.97 + Math.random() * 0.06);
+      mg.gain.setValueAtTime(0.06 * v, t); mg.gain.exponentialRampToValueAtTime(0.0005, t + d); m.connect(mg); mg.connect(out); m.start(t); m.stop(t + d + 0.02);
+    }
+  },
+  beep(f, d) {
+    if (!this.ready) return; const o = this.ctx.createOscillator(), g = this.ctx.createGain(), t = this.ctx.currentTime;
+    o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g); g.connect(this.dry); o.start(t); o.stop(t + d);
+  },
+};
