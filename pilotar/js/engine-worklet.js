@@ -75,6 +75,24 @@ const PROFILES = {
     shift: { dur: 0.32, depth: 0.9, manual: true, pop: false }, vtec: { rpm: 5600, amp: 0.45, sharp: 0.35, intake: 2.8, bright: 1500, turb: 0.35 }, gain: 1,
     prBase: 6, prTime: 0.00022, turb: 0.8, rad: 3.0,
   },
+  // Honda Civic Type R 2023 (FL5): K20C1 2.0 turbo, 4 em linha 1-3-4-2, coletor integrado ao cabeçote
+  // (tubos curtíssimos até a turbina), turbina que "come" parte dos pulsos (som mais redondo), tubo
+  // longo, ressonador + abafador e 3 saídas. Corte a 7.000 rpm, manual de 6 marchas com punta-taco.
+  typer: {
+    cyl: 4, bank: [0, 1, 0, 1], primary: [0.18, 0.2, 0.19, 0.21], primG: -0.3, primLp: [3000, 100],
+    banks: [[0.35, -0.25, 2400], [0.38, -0.25, 2300]], bankD: 0.0001, main: [2.7, 450, -0.3, 1800],
+    chamber: [0.45, 450, 0.5, 1200], bypHp: 180, tail: [0.35, 400, -0.35, 2500],
+    runner: [[0.25, 0.35, 2500], [0.27, 0.35, 2400]], box: [[450, 1.2], [1100, 1.6]], inLp: 3000,
+    limit: 7000, limDrop: 6500, limRise: [9000, 3000], limH: [180, 180],
+    rpmRef: 7000, idle: [800, 2200], lumpyIdle: 0.05, idleBoost: 1.4,
+    flapLoad: [0.3, 0.8], flapRpm: [2000, 4000], muff: [550, 1500, 0.1], bypMix: 0.45,
+    inRpm: [2500, 7000], inGain: 0.5, afterfire: 0.006, popScale: 0.4,
+    shift: { dur: 0.3, depth: 0.9, manual: true, pop: false }, vtec: null, gain: 1.1,
+    prBase: 7, prTime: 0.00025, turb: 0.5, rad: 1.6,
+    // turbo: enche entre 1.700 e 3.300 rpm com o pé embaixo (atraso ~0,45 s), assobio do compressor
+    // de 2,2 a 7,2 kHz conforme o eixo gira, "whoosh" do ar e alívio ("pssh") ao tirar o pé
+    turbo: { rpm: [1700, 3300], spool: 0.45, fall: 0.15, coast: 0.9, whistle: [2200, 7200], wLevel: 0.05, whoosh: 0.12, bov: 0.25, torque: 0.6, lp: 1700 },
+  },
 };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -106,6 +124,12 @@ class EngineProcessor extends AudioWorkletProcessor {
     this.box = pf.box.map(b => new Biquad().set('bp', b[0], b[1], fs));
     this.inLp = new Biquad().set('lp', pf.inLp, 0.7, fs);
     this.vt = 0; this.vtOn = false;
+    if (pf.turbo) {
+      const T = pf.turbo; this.boost = 0; this.shaft = 0; this.wPh = 0; this.wWob = 0; this.bovArmed = false; this.bov = 0;
+      this.kUp = 1 - Math.exp(-1 / (T.spool * fs)); this.kFall = 1 - Math.exp(-1 / (T.fall * fs)); this.kCoast = 1 - Math.exp(-1 / (T.coast * fs));
+      this.turbLp = new Biquad().set('lp', T.lp, 0.6, fs);                       // a turbina arredonda os pulsos
+      this.whooshF = new Biquad().set('bp', 1800, 0.8, fs); this.bovF = new Biquad().set('bp', 2600, 0.7, fs); this.bovH = new Biquad().set('hp', 700, 0.7, fs);
+    }
     this.valve = new Biquad().set('bp', 4600, 2, fs); this.block = new Biquad().set('bp', 1150, 4, fs);
     this.outLp = new Biquad().set('lp', 7500, 0.7, fs); this.dc = new Biquad().set('hp', 24, 0.7, fs);
     this.lim = false; this.limCut = false; this.rL = 0; this.limH = 300;
@@ -169,6 +193,17 @@ class EngineProcessor extends AudioWorkletProcessor {
         }
       }
       const fuelCut = this.lim && this.limCut;
+      // TURBO: pressão sobe com atraso, cai rápido; o eixo continua girando um tempo depois de tirar o pé
+      let boost = 0;
+      if (pf.turbo) {
+        const T = pf.turbo, tgt = load > 0.3 ? smooth(0.3, 0.9, load) * smooth(T.rpm[0], T.rpm[1], rpm) : 0;
+        this.boost += (tgt - this.boost) * (tgt > this.boost ? this.kUp : this.kFall);
+        const shT = Math.max(this.boost, 0.12 * rpm / pf.rpmRef);
+        this.shaft += (shT - this.shaft) * (shT > this.shaft ? this.kUp * 1.3 : this.kCoast);
+        if (this.boost > 0.35 && load > 0.5) this.bovArmed = true;
+        if (this.bovArmed && load < 0.2) { this.bovArmed = false; this.bov = Math.min(1, this.boost * 1.4); }   // válvula de alívio abre
+        boost = this.boost;
+      }
       this.crank = (this.crank + rpm / 120 / fs * 720) % 720;     // graus no ciclo de 720°
       const degPerSec = rpm * 6;
       // VTEC: acima do giro de troca e com o pé embaixo, o comando "bravo" entra em ~20 ms
@@ -186,6 +221,7 @@ class EngineProcessor extends AudioWorkletProcessor {
           const lumpy = 0.05 + pf.lumpyIdle * (1 - smooth(pf.idle[0], pf.idle[1], rpm)) + 0.14 * (1 - smooth(0.05, 0.25, load)) * smooth(2000, 4000, rpm);   // lenta irregular e "borbulho" ao tirar o pé
           let a = (0.3 + 0.7 * Math.pow(load, 1.2)) * (0.75 + 0.25 * rpm / pf.rpmRef) * Math.max(0.3, 1 + this.gauss() * lumpy) * (1 + pf.idleBoost * (1 - smooth(pf.idle[0], pf.idle[1], rpm)));
           if (vt) a *= 1 + pf.vtec.amp * vt;
+          if (pf.turbo) a *= 0.7 + pf.turbo.torque * boost;           // com pressão, cada combustão é mais forte
           if (fuelCut) a *= 0.05;                                   // limitador: sem combustão, só o pistão bombeando
           // pós-combustão no escape ao tirar o pé: estalos aleatórios junto com a abertura da válvula
           if (load < 0.12 && this.blipT <= 0 && this.rand() < pf.afterfire * smooth(2600, 6500, rpm)) this.addPop(this.rand() * 0.004, 0.12 + this.rand() * 0.35, this.rand() < 0.12 ? 'bang' : 'crack');
@@ -213,6 +249,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       const B0 = this.bank[0].run(b0), B1r = this.bank[1].run(b1);
       this.bankDelay.push(B1r); const B1 = this.bankDelay.tap(this.bankD);
       let sum = (B0 + B1) * 0.5;
+      if (pf.turbo) sum = this.turbLp.run(sum);
       if (this.main) sum = this.main.run(sum);
       const flapT = smooth(pf.flapLoad[0], pf.flapLoad[1], Math.max(load, this.loadS)) * smooth(pf.flapRpm[0], pf.flapRpm[1], rpm);
       this.flap += (flapT - this.flap) * 0.0004;
@@ -244,6 +281,16 @@ class EngineProcessor extends AudioWorkletProcessor {
       const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2 + (this.rand() - 0.5) * 0.02) * 0.05 * (0.3 + rpm / pf.rpmRef) * (1 + vt)
         + this.block.run(blockIn) * 0.12;
       let y = rad * 1.0 + intake * pf.inGain + mech + popOut * 1.0;
+      if (pf.turbo) {
+        const T = pf.turbo, sh = this.shaft;
+        // assobio do compressor: tom que sobe com a rotação do eixo, com uma leve oscilação
+        this.wWob += ((this.rand() - 0.5) * 0.02 - this.wWob) * 0.001;
+        this.wPh += (T.whistle[0] + (T.whistle[1] - T.whistle[0]) * sh) * (1 + this.wWob) / fs; this.wPh -= Math.floor(this.wPh);
+        const wl = T.wLevel * sh * sh * (0.35 + 0.65 * Math.max(load, this.bov));
+        const nz = this.rand() - 0.5;
+        y += Math.sin(this.wPh * TAU) * wl + this.whooshF.run(nz) * T.whoosh * (boost * (0.3 + 0.7 * load) + 0.1 * sh);
+        if (this.bov > 0.001) { y += this.bovF.run(this.bovH.run(nz)) * T.bov * this.bov; this.bov *= 0.99985; }   // "pssh" (~0,4 s)
+      }
       y = this.dc.run(this.outLp.run(y));
       y = Math.tanh(y * 0.9);                                      // só uma proteção suave, sem distorcer
       out[i] = y * vol * pf.gain;
