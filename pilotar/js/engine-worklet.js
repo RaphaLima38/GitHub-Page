@@ -80,18 +80,20 @@ const PROFILES = {
   // longo, ressonador + abafador e 3 saídas. Corte a 7.000 rpm, manual de 6 marchas com punta-taco.
   typer: {
     cyl: 4, bank: [0, 1, 0, 1], primary: [0.18, 0.2, 0.19, 0.21], primG: -0.3, primLp: [3000, 100],
-    banks: [[0.35, -0.25, 2400], [0.38, -0.25, 2300]], bankD: 0.0001, main: [2.7, 450, -0.3, 1800],
-    chamber: [0.45, 450, 0.5, 1200], bypHp: 180, tail: [0.35, 400, -0.35, 2500],
+    banks: [[0.35, -0.15, 2400], [0.38, -0.15, 2300]], bankD: 0.0001, main: [2.7, 450, -0.3, 1800],
+    chamber: [0.45, 450, 0.3, 1200], bypHp: 180, tail: [0.35, 400, -0.35, 2500],
     runner: [[0.25, 0.35, 2500], [0.27, 0.35, 2400]], box: [[450, 1.2], [1100, 1.6]], inLp: 3000,
     limit: 7000, limDrop: 6500, limRise: [9000, 3000], limH: [180, 180],
     rpmRef: 7000, idle: [800, 2200], lumpyIdle: 0.05, idleBoost: 1.4,
-    flapLoad: [0.3, 0.8], flapRpm: [2000, 4000], muff: [550, 1500, 0.1], bypMix: 0.45,
+    flapLoad: [0.3, 0.8], flapRpm: [2000, 4000], muff: [450, 900, 0.08], bypMix: 0.3,
     inRpm: [2500, 7000], inGain: 0.5, afterfire: 0.006, popScale: 0.4,
     shift: { dur: 0.3, depth: 0.9, manual: true, pop: false }, vtec: null, gain: 1.1,
-    prBase: 7, prTime: 0.00025, turb: 0.5, rad: 1.6,
+    prBase: 13, prTime: 0.00034, turb: 0.5, rad: 1.6,
+    // desequilíbrio entre cilindros (medido numa gravação de Civic Si turbo: ordens 0,5–1,5 e ímpares fortes)
+    imb: { amp: [1, 0.8, 1.14, 0.88], deg: [0, 1.5, -1, 2] },
     // turbo: enche entre 1.700 e 3.300 rpm com o pé embaixo (atraso ~0,45 s), assobio do compressor
     // de 2,2 a 7,2 kHz conforme o eixo gira, "whoosh" do ar e alívio ("pssh") ao tirar o pé
-    turbo: { rpm: [1700, 3300], spool: 0.45, fall: 0.15, coast: 0.9, whistle: [2200, 7200], wLevel: 0.05, whoosh: 0.12, bov: 0.25, torque: 0.6, lp: 1700 },
+    turbo: { rpm: [1700, 3300], spool: 0.45, fall: 0.15, coast: 0.9, whistle: [2200, 7200], wLevel: 0.025, whoosh: 0.1, bov: 0.2, torque: 0.6, lp: 1100 },
   },
 };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -214,7 +216,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       const turb = vt ? pf.turb + pf.vtec.turb * vt : pf.turb;          // VTEC: pulso mais áspero
       let b0 = 0, b1 = 0, in0 = 0, in1 = 0, blockIn = 0, valveIn = 0;
       for (let k = 0; k < this.n; k++) {
-        const th = k * this.spacing + this.jit[k];
+        const th = k * this.spacing + this.jit[k] + (pf.imb ? pf.imb.deg[k] : 0);
         // escape: a válvula abre ~140° depois da combustão
         let ph = this.crank - th - 140; ph -= 720 * Math.floor(ph / 720);
         if (ph < this.phE[k]) {                                    // nova combustão neste cilindro
@@ -222,6 +224,7 @@ class EngineProcessor extends AudioWorkletProcessor {
           let a = (0.3 + 0.7 * Math.pow(load, 1.2)) * (0.75 + 0.25 * rpm / pf.rpmRef) * Math.max(0.3, 1 + this.gauss() * lumpy) * (1 + pf.idleBoost * (1 - smooth(pf.idle[0], pf.idle[1], rpm)));
           if (vt) a *= 1 + pf.vtec.amp * vt;
           if (pf.turbo) a *= 0.7 + pf.turbo.torque * boost;           // com pressão, cada combustão é mais forte
+          if (pf.imb) a *= pf.imb.amp[k];                             // cada cilindro queima um pouco diferente (ronco mais grosso)
           if (fuelCut) a *= 0.05;                                   // limitador: sem combustão, só o pistão bombeando
           // pós-combustão no escape ao tirar o pé: estalos aleatórios junto com a abertura da válvula
           if (load < 0.12 && this.blipT <= 0 && this.rand() < pf.afterfire * smooth(2600, 6500, rpm)) this.addPop(this.rand() * 0.004, 0.12 + this.rand() * 0.35, this.rand() < 0.12 ? 'bang' : 'crack');
