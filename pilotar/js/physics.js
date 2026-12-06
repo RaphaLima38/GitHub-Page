@@ -1,0 +1,185 @@
+// Física do carro (vista de cima, plano x/y em metros).
+// Modelo bicicleta com pneus de curva com pico e queda (o pneu perde aderência depois do limite,
+// e é isso que sustenta o drift), círculo de atrito na traseira (acelerar tira aderência lateral:
+// a traseira sai no acelerador), patinação das rodas, transferência de carga e freio de mão.
+// Sem ESC: o controle do drift é do piloto (contraesterço + acelerador).
+
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const G = 9.81;
+
+export const SPEC = {
+  m: 1430, iz: 2250, a: 1.30, b: 1.15, h: 0.46,      // massa, inércia, CG→eixos, altura do CG
+  mu: 1.18, muRear: 0.96,                             // aderência (traseira um pouco menor: carro "solto")
+  bF: 8.5, bR: 9.5, c: 1.62,                          // curva do pneu: pico ~9-10°, cai para ~70% em 45°
+  power: 205000, fLow: 11200,                         // potência e força máxima nas rodas (patina em 1ª/2ª)
+  drag: 0.42, roll: 14,
+  steerMax: 0.62, steerRate: 5.5, steerBack: 8,
+  gears: [13.5, 21, 29, 37, 46, 58],                  // velocidade (m/s) no corte de giro de cada marcha
+  hl: 2.28, hw: 0.97,                                  // meia-caixa de colisão
+};
+
+const tire = (alpha, b, c) => Math.sin(c * Math.atan(b * alpha));
+
+export class Car {
+  constructor(id, x, y, h, spec = SPEC) {
+    Object.assign(this, { id, x, y, h, s: spec });
+    this.vx = 0; this.vy = 0; this.r = 0;              // velocidade no mundo e guinada
+    this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0;
+    this.ax = 0; this.ay = 0;                          // acelerações no corpo (filtradas) p/ carga e balanço
+    this.gear = 1; this.rpm = 1000; this.spin = 0;     // spin = patinação traseira 0..1
+    this.slipR = 0; this.slipF = 0; this.beta = 0;
+    this.input = { gas: 0, brake: 0, steer: 0, hb: 0 };
+    this.assist = 0.6;                                  // ajuda de contraesterço (0 = desligada)
+    this.surface = 1;                                   // 1 = asfalto; < 1 = terra/grama
+    this.offroad = 0;
+    this.wheelSpin = 0;                                 // ângulo das rodas (visual)
+    this.pop = 0;
+  }
+  get speed() { return Math.hypot(this.vx, this.vy); }
+  body() { const c = Math.cos(this.h), s = Math.sin(this.h); return [this.vx * c + this.vy * s, -this.vx * s + this.vy * c]; }
+
+  step(dt, locked = false) {
+    const S = this.s, inp = this.input, c = Math.cos(this.h), s = Math.sin(this.h);
+    let [vx, vy] = this.body();
+    const spd = Math.hypot(vx, vy), L = S.a + S.b, W = S.m * G, mu = S.mu * this.surface;
+    this.beta = spd > 2 ? Math.atan2(vy, Math.abs(vx)) : 0;
+    // direção: rampa rápida; esterço máximo cai um pouco com a velocidade
+    const tgt = clamp(inp.steer, -1, 1);
+    const rate = (Math.abs(tgt) < Math.abs(this.steer) || Math.sign(tgt) !== Math.sign(this.steer)) ? S.steerBack : S.steerRate;
+    this.steer += clamp(tgt - this.steer, -rate * dt, rate * dt);
+    // no limite de aderência o volante pede no máximo ~1,2 g; já de lado, libera o curso para contraesterçar
+    // ajuda: as rodas da frente tendem a apontar para onde o carro vai (como o cáster de um carro real)
+    const vf = Math.atan2(vy + this.r * S.a, Math.max(Math.abs(vx), 1));
+    const gripSteer = 1.25 * mu * G * L / Math.max(spd * spd, 1);
+    const counter = Math.sign(this.steer) === Math.sign(vf) && Math.abs(vf) > 0.05;
+    const dmax = Math.min(S.steerMax, Math.max(gripSteer, counter ? Math.abs(vf) + 0.15 : 0, 0.07));
+    const auto = clamp(vf, -0.7, 0.7) * this.assist * clamp(spd / 6, 0, 1);
+    this.delta = clamp(this.steer * dmax + auto * (1 - Math.abs(this.steer) * 0.5), -0.75, 0.75);
+    const delta = this.delta;
+    this.thr += clamp((locked ? 0 : inp.gas) - this.thr, -10 * dt, 6 * dt);
+    this.brk = locked ? 1 : inp.brake;
+    const hb = !locked && inp.hb && spd > 0.5;
+    // cargas (transferência longitudinal)
+    const Fzf = Math.max(0.25 * W, W * S.b / L - S.m * this.ax * S.h / L);
+    const Fzr = Math.max(0.25 * W, W * S.a / L + S.m * this.ax * S.h / L);
+    const capF = mu * Fzf, capR = mu * S.muRear * Fzr;
+    // força longitudinal pedida
+    let Fxf = 0, Fxr = 0, drive = 0, reverse = false;
+    if (!locked) {
+      if (this.thr > 0.01) {
+        const top = S.gears[this.gear - 1] || 60;
+        const limiter = this.rpm > 8950 && this.gear === S.gears.length ? 0 : 1;
+        drive = this.thr * Math.min(S.fLow, S.power / Math.max(vx, 5)) * limiter;
+        if (vx > top * 1.02 && this.gear === S.gears.length) drive = 0;
+      }
+      if (this.brk > 0) {
+        if (vx > 0.8) { const bf = this.brk * W * 1.15; Fxf -= Math.min(bf * 0.66, capF * 0.95); Fxr -= Math.min(bf * 0.34, capR * 0.7); }
+        else if (!inp.gas) { drive = -this.brk * 5200; reverse = true; }
+      }
+    } else if (spd > 0.05) Fxf -= Math.sign(vx) * W * 0.9;
+    // patinação: pedir mais força do que o pneu aguenta faz a roda girar em falso
+    const want = Fxr + drive;
+    this.spin = clamp((Math.abs(want) / Math.max(capR, 1) - 0.8) / 0.35, 0, 1) * (drive > 0 ? 1 : 0);
+    Fxr = clamp(want, -capR * 0.98, capR * (0.98 - this.spin * 0.12));
+    // freio de mão: traseira travada desliza (força oposta ao deslizamento)
+    let latCapR;
+    if (hb) {
+      Fxr = -Math.sign(vx) * Math.min(Math.abs(vx) * S.m * 2, capR * 0.55);
+      latCapR = capR * 0.32;
+    } else {
+      latCapR = Math.sqrt(Math.max(0, capR * capR - Fxr * Fxr)) * (1 - this.spin * 0.55);
+    }
+    Fxf = clamp(Fxf, -capF, capF);
+    const latCapF = Math.sqrt(Math.max(0, capF * capF - Fxf * Fxf));
+    // ângulos de deriva dos pneus
+    const vxa = Math.max(Math.abs(vx), 1.2), sg = vx >= -0.5 ? 1 : -1;
+    const af = Math.atan2(vy + this.r * S.a, vxa) - delta * sg;
+    const ar = Math.atan2(vy - this.r * S.b, vxa);
+    this.slipF = af; this.slipR = ar;
+    const Fyf = -latCapF * tire(af, S.bF, S.c) * Math.sign(1);
+    const Fyr = -latCapR * tire(ar, S.bR, S.c);
+    const cd = Math.cos(delta), sd = Math.sin(delta);
+    const fx = Fxr + Fxf * cd - Fyf * sd - S.drag * vx * Math.abs(vx) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
+    const fy = Fyr + Fxf * sd + Fyf * cd;
+    const tq = S.a * (Fyf * cd + Fxf * sd) - S.b * Fyr - this.r * 260;   // pequeno amortecimento de guinada
+    this.ax += (fx / S.m - this.ax) * Math.min(1, dt * 7);
+    this.ay += (fy / S.m - this.ay) * Math.min(1, dt * 7);
+    // integra no mundo (a rotação já entra ao reprojetar no próximo passo)
+    let wx = this.vx + (fx * c - fy * s) / S.m * dt;
+    let wy = this.vy + (fx * s + fy * c) / S.m * dt;
+    this.r += tq / S.iz * dt;
+    // muito devagar: comportamento cinemático (sem patinar parado)
+    if (spd < 1.5) {
+      const k = Math.min(1, dt * 9 * (1 - spd / 1.5));
+      const bvx = wx * c + wy * s, bvy = -wx * s + wy * c;
+      const nvy = bvy * (1 - k);
+      wx = bvx * c - nvy * s; wy = bvx * s + nvy * c;
+      this.r += (bvx * Math.tan(delta) / L - this.r) * k;
+      if (!this.thr && !inp.brake && spd < 0.3) { wx *= 0.9; wy *= 0.9; }
+    }
+    this.vx = wx; this.vy = wy;
+    this.x += wx * dt; this.y += wy * dt; this.h += this.r * dt;
+    // câmbio e giro do motor
+    const v = Math.max(0, vx);
+    if (reverse || vx < -0.5) this.gear = -1;
+    else {
+      if (this.gear < 1) this.gear = 1;
+      const rpmAt = g => 1800 + v / S.gears[g - 1] * 7200;
+      if (rpmAt(this.gear) > 8900 && this.gear < S.gears.length && this.thr > 0.2) this.gear++;
+      else if (this.gear > 1 && rpmAt(this.gear) < 4300) { this.gear--; if (this.thr < 0.2 && v > 8) this.pop = 0.4 + Math.random() * 0.3; }
+    }
+    const base = this.gear === -1 ? 1800 + Math.abs(vx) / 8 * 4000 : 1800 + v / S.gears[this.gear - 1] * 7200;
+    const tgtRpm = clamp(Math.max(base + this.spin * 3500, 950 + this.thr * 1500), 900, 9100);
+    this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * 10);
+    if (this.thr < 0.1 && this.rpm > 7200 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
+    this.pop = Math.max(0, this.pop - dt);
+    this.wheelSpin += (vx + this.spin * 25) / 0.34 * dt;
+  }
+
+  // pontos da caixa de colisão (cantos e meios)
+  points() {
+    const c = Math.cos(this.h), s = Math.sin(this.h), { hl, hw } = this.s, out = [];
+    for (const [a, b] of [[hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw], [0, hw], [0, -hw], [hl, 0], [-hl, 0]])
+      out.push([this.x + a * c - b * s, this.y + a * s + b * c]);
+    return out;
+  }
+  pointVel(px, py) { return [this.vx - this.r * (py - this.y), this.vy + this.r * (px - this.x)]; }
+  impulse(px, py, jx, jy, iz = this.s.iz) {
+    this.vx += jx / this.s.m; this.vy += jy / this.s.m;
+    this.r += ((px - this.x) * jy - (py - this.y) * jx) / iz;
+  }
+  // rodas traseiras no mundo (fumaça e marcas)
+  rearWheels() {
+    const c = Math.cos(this.h), s = Math.sin(this.h), b = -this.s.b - 0.05, w = 0.8;
+    return [[this.x + b * c - w * s, this.y + b * s + w * c], [this.x + b * c + w * s, this.y + b * s - w * c]];
+  }
+  frontWheels() {
+    const c = Math.cos(this.h), s = Math.sin(this.h), a = this.s.a, w = 0.82;
+    return [[this.x + a * c - w * s, this.y + a * s + w * c], [this.x + a * c + w * s, this.y + a * s - w * c]];
+  }
+}
+
+// Pontuação de drift: ângulo × velocidade, com multiplicador por drift contínuo.
+export class DriftScore {
+  constructor() { this.total = 0; this.combo = 0; this.mult = 1; this.chain = 0; this.idle = 0; this.active = false; this.best = 0; this.last = null; }
+  update(car, dt) {
+    const spd = car.speed, ang = Math.abs(car.beta) * 180 / Math.PI;
+    this.active = spd > 7 && ang > 11 && ang < 115 && car.gear !== -1;
+    if (this.active) {
+      this.combo += dt * (ang - 8) * spd * 0.9;
+      this.chain += dt; this.idle = 0;
+      this.mult = Math.min(5, 1 + Math.floor(this.chain / 2.2));
+    } else if (this.combo > 0) {
+      this.idle += dt;
+      if (this.idle > 1.6) this.bank();
+    }
+    this.angle = ang;
+  }
+  bank() {
+    if (this.combo <= 0) return;
+    const pts = Math.round(this.combo * this.mult);
+    this.total += pts; this.best = Math.max(this.best, pts); this.last = { pts, mult: this.mult, t: performance.now() };
+    this.combo = 0; this.chain = 0; this.mult = 1; this.idle = 0;
+  }
+  crash() { if (this.combo > 0) this.last = { pts: 0, lost: Math.round(this.combo * this.mult), t: performance.now() }; this.combo = 0; this.chain = 0; this.mult = 1; this.idle = 0; }
+}
