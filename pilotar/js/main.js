@@ -1,6 +1,7 @@
-import { Car, DriftScore, clamp } from './physics.js';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js';
-import { World } from './render.js';
+import { Car, DriftScore, clamp } from './physics.js?v=2.1.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.1.0';
+import { World } from './render.js?v=2.1.0';
+import { Snd } from './audio.js?v=2.1.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -74,57 +75,9 @@ if (MOBILE) {
   $('pauseBtn').addEventListener('click', () => togglePause());
 }
 
-// ---------------------------------------------------------------- som (motor, pneus, batidas, pipocos)
-const Snd = {
-  ctx: null, chans: [],
-  init() {
-    if (this.ctx) return;
-    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
-    const ctx = this.ctx; this.master = ctx.createGain(); this.master.gain.value = opt.sound ? 0.5 : 0; this.master.connect(ctx.destination);
-    const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    this.noise = buf;
-    for (let k = 0; k < 2; k++) {
-      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(); pan.connect(this.master);
-      const eg = ctx.createGain(); eg.gain.value = 0;
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 4;
-      const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
-      const o2 = ctx.createOscillator(); o2.type = 'square';
-      const o3 = ctx.createOscillator(); o3.type = 'triangle';
-      const g2 = ctx.createGain(); g2.gain.value = 0.35; const g3 = ctx.createGain(); g3.gain.value = 0.6;
-      o1.connect(lp); o2.connect(g2); g2.connect(lp); o3.connect(g3); g3.connect(lp); lp.connect(eg); eg.connect(pan);
-      [o1, o2, o3].forEach(o => o.start());
-      const ns = ctx.createBufferSource(); ns.buffer = buf; ns.loop = true;
-      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 6;
-      const sg = ctx.createGain(); sg.gain.value = 0; ns.connect(bp); bp.connect(sg); sg.connect(pan); ns.start();
-      this.chans.push({ pan, eg, lp, o1, o2, o3, sg, bp, popT: 0 });
-    }
-  },
-  update(cars, two) {
-    if (!this.ctx) return; const t = this.ctx.currentTime;
-    this.chans.forEach((a, k) => {
-      const c = cars[k];
-      if (!c) { a.eg.gain.setTargetAtTime(0, t, 0.05); a.sg.gain.setTargetAtTime(0, t, 0.05); return; }
-      if (a.pan.pan) a.pan.pan.setTargetAtTime(two ? (k ? 0.6 : -0.6) : 0, t, 0.1);
-      const f = c.rpm / 60 * 1.5;
-      a.o1.frequency.setTargetAtTime(f, t, 0.02); a.o2.frequency.setTargetAtTime(f * 2.01, t, 0.02); a.o3.frequency.setTargetAtTime(f * 0.5, t, 0.02);
-      a.lp.frequency.setTargetAtTime(420 + c.thr * 2200 + c.rpm * 0.15, t, 0.03);
-      a.eg.gain.setTargetAtTime(0.05 + c.thr * 0.1, t, 0.04);
-      const sq = Math.max(0, Math.abs(c.slipR) - 0.1) * 0.6 + c.spin * 0.25 + (c.input.hb && c.speed > 3 ? 0.25 : 0);
-      a.sg.gain.setTargetAtTime(Math.min(0.2, sq * Math.min(1, c.speed / 12)), t, 0.05);
-      a.bp.frequency.setTargetAtTime(1300 + c.speed * 14, t, 0.1);
-      if (c.pop > 0 && t > a.popT) { a.popT = t + 0.05 + Math.random() * 0.1; this.burst(0.22, 300 + Math.random() * 600, 0.07, a.pan); }
-    });
-  },
-  burst(vol, freq, dur, dest) {
-    if (!this.ctx) return; const ctx = this.ctx, t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = this.noise;
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
-    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    s.connect(f); f.connect(g); g.connect(dest || this.master); s.start(t, Math.random()); s.stop(t + dur + 0.02);
-  },
-  beep(f, d) { if (!this.ctx) return; const o = this.ctx.createOscillator(), g = this.ctx.createGain(), t = this.ctx.currentTime; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + d); },
-};
-function toggleSound() { Snd.init(); opt.sound = !opt.sound; store.set('sound', opt.sound); if (Snd.master) Snd.master.gain.value = opt.sound ? 0.5 : 0; $('optSound').textContent = opt.sound ? 'Som ligado' : 'Som desligado'; }
+// ---------------------------------------------------------------- som
+Snd.muted = !opt.sound;
+function toggleSound() { Snd.init(); opt.sound = !opt.sound; store.set('sound', opt.sound); Snd.setMuted(!opt.sound); $('optSound').textContent = opt.sound ? 'Som ligado' : 'Som desligado'; }
 
 // ---------------------------------------------------------------- estado do jogo
 const state = { phase: 'menu', cars: [], scores: [], views: [], T: null, raceT: 0, count: 0, two: false, msgT: 0 };
@@ -138,7 +91,7 @@ function start() {
   Snd.init();
   const T = state.T = buildTrack(opt.track, data);
   const two = state.two = opt.mode === 'duelo' && !MOBILE;
-  world.build(T);
+  world.build(T); Snd.setTheme(T.theme);
   const sp = spawnPoints(T);
   state.cars = (two ? [0, 1] : [0]).map(i => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2]); c.assist = ASSIST[opt.assist]; return c; });
   state.views = state.cars.map((c, i) => world.addCar(c, i === 1 ? 0xa3121b : null));
@@ -160,7 +113,7 @@ function togglePause(force) {
   if (state.phase === 'race' || state.phase === 'count') { state.prev = state.phase; state.phase = 'paused'; $('pause').classList.remove('hidden'); }
   else if (state.phase === 'paused' && !force) { state.phase = state.prev; $('pause').classList.add('hidden'); }
 }
-function toMenu() { state.phase = 'menu'; document.body.classList.remove('playing'); ['pause', 'results'].forEach(id => $(id).classList.add('hidden')); $('menu').classList.remove('hidden'); demoStart(); }
+function toMenu() { Snd.update([], false, 0); state.phase = 'menu'; document.body.classList.remove('playing'); ['pause', 'results'].forEach(id => $(id).classList.add('hidden')); $('menu').classList.remove('hidden'); demoStart(); }
 
 // ---------------------------------------------------------------- colisões
 function hitWall(c, px, py, nx, ny, pen, sc) {
@@ -170,7 +123,7 @@ function hitWall(c, px, py, nx, ny, pen, sc) {
   const j = 1.12 * vn / (1 / c.s.m + rn * rn / IZ); c.impulse(px, py, -j * nx, -j * ny, IZ);
   const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty, rt = rx * ty - ry * tx;
   const jt = clamp(vt / (1 / c.s.m + rt * rt / IZ), -0.3 * j, 0.3 * j); c.impulse(px, py, -jt * tx, -jt * ty, IZ);
-  if (vn > 3) { world.shake = Math.min(1.6, vn * 0.12); Snd.burst(Math.min(0.7, vn * 0.05), 260, 0.25); if (sc) sc.crash(); if (MOBILE && navigator.vibrate) navigator.vibrate(Math.min(80, vn * 6)); }
+  if (vn > 3) { world.shake = Math.min(1.6, vn * 0.12); Snd.hit(vn, 'wall'); if (sc) sc.crash(); if (MOBILE && navigator.vibrate) navigator.vibrate(Math.min(80, vn * 6)); }
 }
 function collide(c, sc) {
   const T = state.T;
@@ -211,7 +164,7 @@ function carCar(a, b) {
   const IH = a.s.iz * 2.2, ra = (cp[0] - a.x) * ny - (cp[1] - a.y) * nx, rb = (cp[0] - b.x) * ny - (cp[1] - b.y) * nx;
   const j = -1.2 * vn / (2 / a.s.m + ra * ra / IH + rb * rb / IH);
   a.impulse(cp[0], cp[1], -j * nx, -j * ny, IH); b.impulse(cp[0], cp[1], j * nx, j * ny, IH);
-  if (-vn > 2.5) { world.shake = Math.min(1.4, -vn * 0.12); Snd.burst(Math.min(0.7, -vn * 0.06), 240, 0.25); state.scores.forEach(s => s.crash()); }
+  if (-vn > 2.5) { world.shake = Math.min(1.4, -vn * 0.12); Snd.hit(-vn, 'car'); state.scores.forEach(s => s.crash()); }
 }
 function coneHits(c) {
   for (const k of cones) {
@@ -219,7 +172,7 @@ function coneHits(c) {
     const co = Math.cos(c.h), si = Math.sin(c.h), lx = dx * co + dy * si, ly = -dx * si + dy * co;
     if (Math.abs(lx) < c.s.hl + 0.3 && Math.abs(ly) < c.s.hw + 0.3) {
       const sp = c.speed; k.vx = c.vx * 1.15 + (Math.random() - 0.5) * 3 + dx * 2; k.vy = c.vy * 1.15 + (Math.random() - 0.5) * 3 + dy * 2;
-      if (!k.hit) { k.hit = true; state.knocked++; Snd.burst(0.2, 900, 0.08); }
+      if (!k.hit) { k.hit = true; state.knocked++; Snd.hit(4, 'cone'); }
       k.tilt = Math.min(1.57, k.tilt + 0.8); c.vx *= 0.995; c.vy *= 0.995; if (sp > 10) k.vz = 3;
     }
   }
@@ -275,7 +228,7 @@ function update(dt) {
     else if (state.laps && state.two && cs.some(c => c.done) && state.raceT - Math.min(...cs.filter(c => c.done).map(c => c.finish)) > 12) finish();
   }
   state.msgT -= dt; if (state.msgT <= 0) $('msg').style.opacity = 0;
-  Snd.update(cs, state.two);
+  Snd.update(cs, state.two, dt);
 }
 function laps(c, dt) {
   const T = state.T, prev = c.prevSi ?? c.si; c.prevSi = c.si;
@@ -439,6 +392,7 @@ addEventListener('visibilitychange', () => { if (document.hidden && state.phase 
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
   buildMenu(); demoStart();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden');
-  window.__pilotar = { state, world, opt, Car };
+  window.__pilotar = { state, world, opt, Car, version: '2.1.0' };
+  console.info('PILOTAR v2.1.0');
   requestAnimationFrame(frame);
 })();
