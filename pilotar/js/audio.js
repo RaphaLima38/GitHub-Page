@@ -20,7 +20,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.1.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.2.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     this.ready = true;
   },
@@ -51,6 +51,15 @@ export const Snd = {
     const n3 = this.noiseSrc();
     ch.wind = this.filter('highpass', 700, 0.5); ch.windG = ctx.createGain(); ch.windG.gain.value = 0; n3.connect(ch.wind); ch.wind.connect(ch.windG); ch.windG.connect(pan);
     ch.grav = this.filter('bandpass', 2600, 0.6); ch.gravG = ctx.createGain(); ch.gravG.gain.value = 0; n3.connect(ch.grav); ch.grav.connect(ch.gravG); ch.gravG.connect(pan);
+    // assobio das engrenagens de corrida (dentes retos)
+    ch.whine = [ctx.createOscillator(), ctx.createOscillator()]; ch.whine[1].type = 'triangle';
+    ch.whineG = ctx.createGain(); ch.whineG.gain.value = 0; const wl = this.filter('lowpass', 5000, 0.7);
+    ch.whine.forEach(o => { o.connect(wl); o.start(); }); wl.connect(ch.whineG); ch.whineG.connect(pan);
+    // eco do muro mais próximo (reflexão curta)
+    ch.refl = ctx.createDelay(0.12); ch.reflFb = ctx.createGain(); ch.reflFb.gain.value = 0.22; ch.reflG = ctx.createGain(); ch.reflG.gain.value = 0;
+    pan.connect(ch.refl); ch.refl.connect(ch.reflFb); ch.reflFb.connect(ch.refl); ch.refl.connect(ch.reflG); ch.reflG.connect(this.bus);
+    ch.att = ctx.createGain(); pan.disconnect(); pan.connect(ch.att); ch.att.connect(this.bus); ch.att.connect(ch.refl);
+    ch.sqPeak = 0; ch.lastChirp = 0; ch.down = 0;
     return ch;
   },
   setTheme(theme) {
@@ -60,13 +69,17 @@ export const Snd = {
     this.verb.buffer = ir; this.wet.gain.setTargetAtTime(wet, ctx.currentTime, 0.1);
   },
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05); },
-  update(cars, two, dt) {
+  update(cars, two, dt, view) {
     if (!this.ready) return;
     const ctx = this.ctx, t = ctx.currentTime; this.t += dt;
     this.chans.forEach((ch, k) => {
       const c = cars[k];
-      if (!c) { ch.eg.gain.setTargetAtTime(0, t, 0.08); [ch.sqG, ch.scrubG, ch.rollG, ch.windG, ch.gravG].forEach(g => g.gain.setTargetAtTime(0, t, 0.08)); return; }
-      if (ch.pan.pan) ch.pan.pan.setTargetAtTime(two ? (k ? 0.55 : -0.55) : 0, t, 0.1);
+      if (!c) { ch.eg.gain.setTargetAtTime(0, t, 0.08); [ch.sqG, ch.scrubG, ch.rollG, ch.windG, ch.gravG, ch.whineG, ch.reflG].forEach(g => g.gain.setTargetAtTime(0, t, 0.08)); return; }
+      // posição na tela: lado e distância da câmera
+      let pn = two ? (k ? 0.5 : -0.5) : 0, att = 1;
+      if (view && view.halfW) { const dx = (c.x - view.x) / view.halfW, dy = (c.y - view.y) / view.halfW; pn = clamp(dx * 0.75, -0.85, 0.85); att = 1 / (1 + (dx * dx + dy * dy) * 0.35); }
+      if (ch.pan.pan) ch.pan.pan.setTargetAtTime(pn, t, 0.06);
+      ch.att.gain.setTargetAtTime(att, t, 0.08);
       const spd = c.speed, load = clamp(c.thr * (c.gear === -1 ? 0.7 : 1) + c.spin * 0.15, 0, 1);
       // motor
       ch.eg.gain.setTargetAtTime(two ? 0.75 : 1, t, 0.1);
@@ -74,6 +87,8 @@ export const Snd = {
         ch.engine.parameters.get('rpm').setTargetAtTime(c.rpm, t, 0.012);
         ch.engine.parameters.get('load').setTargetAtTime(load, t, 0.02);
         if (c.gear > ch.gear && c.gear > 1 && c.thr > 0.3) ch.engine.port.postMessage({ shift: 1 });
+        if ((c.downshift || 0) > ch.down) { if (c.blipT > 0) ch.engine.port.postMessage({ blip: 1 }); }
+        ch.down = c.downshift || 0;
         if (c.pop > 0 && this.t > ch.popT) { ch.popT = this.t + 0.09 + Math.random() * 0.12; ch.engine.port.postMessage({ pop: Math.min(1, c.pop * 2.2) }); }
       } else {
         const f = c.rpm / 20; ch.osc[0].frequency.setTargetAtTime(f, t, 0.02); ch.osc[1].frequency.setTargetAtTime(f * 0.5, t, 0.02);
@@ -84,14 +99,31 @@ export const Snd = {
       const slipR = Math.max(0, Math.abs(c.slipR) - 0.1), slipF = Math.max(0, Math.abs(c.slipF) - 0.13);
       const hb = c.input.hb && spd > 3;
       const squeal = clamp(slipR * 1.5 + slipF * 1.1 + c.spin * 0.45 + (hb ? 0.35 : 0), 0, 1) * clamp(spd / 9, 0, 1) * (c.surface < 1 ? 0.25 : 1);
+      const surf = this.theme === 'tarde' ? 0.78 : this.theme === 'tunel' ? 1.08 : 1;   // concreto do pátio chia mais grave
       const wob = Math.sin(this.t * 7.1 + k) * 0.5 + Math.sin(this.t * 13.7 + k * 2) * 0.3;
-      ch.sq.forEach((f, i) => f.frequency.setTargetAtTime([820, 1260, 1800][i] * (1 + wob * 0.06 + clamp(spd / 80, 0, 0.25)), t, 0.05));
+      ch.sq.forEach((f, i) => f.frequency.setTargetAtTime([820, 1260, 1800][i] * surf * (1 + wob * 0.06 + clamp(spd / 80, 0, 0.25)), t, 0.05));
+      // "chirp": o pneu volta a agarrar no fim do drift
+      ch.sqPeak = Math.max(squeal, ch.sqPeak - dt * 0.9);
+      if (ch.sqPeak > 0.45 && squeal < 0.12 && this.t - ch.lastChirp > 0.5 && spd > 6) { ch.lastChirp = this.t; ch.sqPeak = 0; this.chirp(ch, surf); }
+      // câmbio: assobio proporcional à rotação, mais forte em carga
+      const wf = c.rpm / 60 * 23; ch.whine[0].frequency.setTargetAtTime(wf, t, 0.03); ch.whine[1].frequency.setTargetAtTime(wf * 2.02, t, 0.03);
+      ch.whineG.gain.setTargetAtTime(c.gear > 0 ? clamp(spd / 45, 0, 1) * (0.006 + load * 0.016) : 0, t, 0.08);
+      // eco do muro: quanto mais perto, mais forte e mais curto
+      const wd = c.wallDist == null ? 99 : c.wallDist;
+      ch.refl.delayTime.setTargetAtTime(clamp(2 * wd / 343, 0.004, 0.11), t, 0.05);
+      ch.reflG.gain.setTargetAtTime(clamp(1 - wd / 9, 0, 1) * (this.theme === 'tunel' ? 0.5 : this.theme === 'noite' ? 0.38 : 0.25), t, 0.08);
       ch.sqG.gain.setTargetAtTime(squeal * squeal * 0.55, t, 0.04);
       ch.scrubG.gain.setTargetAtTime(clamp(Math.abs(c.beta) * spd / 25, 0, 1) * 0.18 + (hb ? 0.12 : 0), t, 0.05);
       ch.rollG.gain.setTargetAtTime(clamp(spd / 55, 0, 1) * 0.22, t, 0.1);
       ch.windG.gain.setTargetAtTime(Math.pow(clamp(spd / 70, 0, 1), 2) * 0.12, t, 0.15);
       ch.gravG.gain.setTargetAtTime(c.offroad && spd > 2 ? clamp(spd / 20, 0, 1) * 0.25 * (0.6 + Math.random() * 0.8) : 0, t, 0.03);
     });
+  },
+  chirp(ch, surf) {
+    const ctx = this.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = this.filter('bandpass', 1400 * surf, 6);
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(1150 * surf, t); o.frequency.exponentialRampToValueAtTime(1700 * surf, t + 0.08);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    o.connect(f); f.connect(g); g.connect(ch.att); o.start(t); o.stop(t + 0.13);
   },
   // batida: baque grave + ruído + "clang" metálico, proporcional à força
   hit(force, kind = 'wall') {

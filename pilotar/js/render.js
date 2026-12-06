@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.1.0';
+import { rng } from './tracks.js?v=2.2.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -339,7 +339,7 @@ export class World {
       th = Math.max(80, Math.hypot(a.x - b.x, a.y - b.y) * 1.2 + 50);
     } else {
       tx = c0.x + c0.vx * 0.55; ty = c0.y + c0.vy * 0.55;
-      th = 62 + Math.min(45, c0.speed * 0.8);
+      th = (62 + Math.min(45, c0.speed * 0.8)) * (this.zoom || 1);
     }
     if (this.menuShift) { const vw = 2 * th * Math.tan(16 * Math.PI / 180) * this.camera.aspect; tx -= vw * 0.2; }
     const cm = this.cam;
