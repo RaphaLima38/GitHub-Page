@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.3.0';
+import { rng } from './tracks.js?v=2.4.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -51,10 +51,39 @@ export class World {
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.composer) this.composer.setSize(w, h);
   }
-  async loadCar(url, onProgress) {
+  // carrega os modelos de todos os carros (progresso somado)
+  async loadCars(defs, onProgress) {
     const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(url, e => onProgress && e.total && onProgress(e.loaded / e.total));
-    this.carTemplate = gltf.scene;
+    const prog = defs.map(() => 0); this.templates = {};
+    await Promise.all(defs.map((d, i) => loader.loadAsync(d.model, e => {
+      if (e.total) { prog[i] = e.loaded / e.total; onProgress && onProgress(prog.reduce((a, b) => a + b) / defs.length); }
+    }).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })));
+  }
+  // ajustes de material feitos uma vez por modelo (vidro sem transmissão, luzes)
+  prepModel(model, d) {
+    const L = d.look, cache = new Map();
+    if (L.scale) model.scale.setScalar(L.scale);
+    const swap = (m, fn) => { if (!cache.has(m)) { const c = m.clone(); fn(c); cache.set(m, c); } return cache.get(m); };
+    model.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      o.castShadow = true; o.receiveShadow = false;
+      const m = o.material, n = m.name || '';
+      if (L.glass(n)) o.material = swap(m, c => { c.color.set(0x14171b); c.transparent = true; c.opacity = L.glassOpacity || 0.88; c.roughness = 0.12; c.metalness = 0.1; if (c.transmission) c.transmission = 0; });
+      else if (L.brake.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xff1a0a); c.emissiveIntensity = 1.5; if (c.transmission) { c.transmission = 0; c.color.set(0x4a0303); c.opacity = 0.92; } c.userData.brake = true; });
+      else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xffffff); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
+    });
+    return model;
+  }
+  // clona o modelo com a pintura escolhida e cada carro com sua própria luz de freio
+  cloneCar(d, paint) {
+    const model = this.templates[d.id].clone(true), brakes = [], cache = new Map();
+    model.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      const m = o.material;
+      if (paint != null && d.look.paint.test(m.name)) { if (!cache.has(m)) { const c = m.clone(); c.color.set(paint); c.metalness = 0.5; c.roughness = 0.28; cache.set(m, c); } o.material = cache.get(m); }
+      else if (m.userData.brake) { if (!cache.has(m)) { const c = m.clone(); cache.set(m, c); brakes.push(c); } o.material = cache.get(m); }
+    });
+    return { model, brakes };
   }
 
   // ------------------------------------------------------------ pista
@@ -268,22 +297,12 @@ export class World {
   }
 
   // ------------------------------------------------------------ carros
-  addCar(car, paint) {
-    const root = new THREE.Group(), body = new THREE.Group(), model = this.carTemplate.clone(true);
-    model.traverse(o => {
-      if (!o.isMesh) return;
-      o.castShadow = true; o.receiveShadow = false;
-      const m = o.material; if (!m) return;
-      if (/carPaint/.test(m.name) && paint) { o.material = m.clone(); o.material.color.set(paint); o.material.metalness = 0.55; o.material.roughness = 0.3; }
-      else if (/glass/i.test(m.name) && !/blackGlass/.test(m.name)) { o.material = m.clone(); o.material.color.set(0x14171b); o.material.opacity = 0.88; o.material.roughness = 0.12; }
-      else if (/brakelight|taillight_running/.test(m.name)) { o.material = m.clone(); o.material.emissive = new THREE.Color(0xff1a0a); o.material.emissiveIntensity = 1.5; o.userData.brake = true; }
-      else if (/headlight_high|led_lights/.test(m.name)) { o.material = m.clone(); o.material.emissive = new THREE.Color(0xffffff); o.material.emissiveIntensity = 1.5; }
-    });
+  addCar(car, d, paint) {
+    const root = new THREE.Group(), body = new THREE.Group(), { model, brakes } = this.cloneCar(d, paint), L = d.look;
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model);
-    const wheels = []; model.traverse(o => { if (/chrome_wheels_20x9/.test(o.name) && o.children.length) wheels.push(o); });
-    const tires = []; model.traverse(o => { if (/^Object_4\.?00\d$/.test(o.name)) tires.push(o); });
-    const discs = []; model.traverse(o => { if (/brakedisc/.test(o.name) && o.children.length) discs.push(o); });
+    const top = pred => { const out = []; if (pred) model.traverse(o => { for (let p = o.parent; p; p = p.parent) if (out.includes(p)) return; if (pred(o)) out.push(o); }); return out; };
+    const wheels = top(L.wheel), tires = top(L.tire), discs = top(L.fixed);
     const ctr = o => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
     const wc = wheels.map(ctr), zf = Math.max(...wc.map(c => c.z)), zr = Math.min(...wc.map(c => c.z));
     // ponto da física (centro de massa) fica a `a` metros do eixo dianteiro
@@ -295,18 +314,17 @@ export class World {
       root.worldToLocal(c); steer.position.copy(c); steer.add(spin); root.add(steer); root.updateMatrixWorld(true);
       const near = list => list.reduce((a, b) => (ctr(a).distanceTo(ctr(w)) < ctr(b).distanceTo(ctr(w)) ? a : b));
       spin.attach(w); if (tires.length) spin.attach(near(tires)); if (discs.length) steer.attach(near(discs));
-      return { steer, spin, front: c.z > 0 };
+      return { steer, spin, front: c.z > 0, driven: (c.z > 0) === car.fwd };
     });
-    const v = { root, body, pivots, car, brakeMeshes: [], exhaust: null };
-    model.traverse(o => { if (o.userData.brake) v.brakeMeshes.push(o.material); });
+    const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
     // chamas do escape
     const fTex = canvasTex(64, 64, (x) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,245,210,1)'); g.addColorStop(0.35, 'rgba(255,150,40,.9)'); g.addColorStop(1, 'rgba(255,60,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }, false);
     const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: fTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    flame.position.set(0, 0.5, -car.s.b - 1.25); flame.scale.set(1.2, 1.2, 1); flame.visible = false; root.add(flame); v.flame = flame;
+    flame.position.set(L.exhaust[0], L.exhaust[1], -car.s.b - L.exhaust[2]); flame.scale.set(1.2, 1.2, 1); flame.visible = false; root.add(flame); v.flame = flame;
     // faróis à noite
     if (this.theme.lamps || this.T.theme === 'noite' || this.T.theme === 'tunel') {
       for (const sx of [-0.62, 0.62]) {
-        const L = new THREE.SpotLight(0xeef3ff, 22, 50, 0.42, 0.5, 1.2); L.position.set(sx, 0.75, car.s.a + 0.95);
+        const L = new THREE.SpotLight(0xeef3ff, 22, 50, 0.42, 0.5, 1.2); L.position.set(sx, 0.75, car.s.a + d.look.lights);
         L.target.position.set(sx * 1.3, 0, car.s.a + 18); root.add(L, L.target);
       }
     }
@@ -321,7 +339,7 @@ export class World {
     v.body.rotation.z += (-c.ay * 0.0042 - v.body.rotation.z) * Math.min(1, dt * 8);
     for (const p of v.pivots) {
       if (p.front) p.steer.rotation.y = -c.delta;
-      p.spin.rotation.x = c.wheelSpin;
+      p.spin.rotation.x = p.driven ? c.wheelSpin : c.wheelRoll;
     }
     const br = c.input.brake && c.speed > 0.5 || c.input.hb;
     for (const m of v.brakeMeshes) m.emissiveIntensity = br ? 6 : 1.2;
@@ -360,6 +378,48 @@ export class World {
     }
   }
   render() { if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera); }
+
+  // ------------------------------------------------------------ garagem: carro girando num showroom
+  initShowroom() {
+    const S = new THREE.Scene(), sr = this.sr = { scene: S, cam: new THREE.PerspectiveCamera(28, 1, 0.1, 120), vel: 0.3, car: null };
+    S.background = canvasTex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#060504'); g.addColorStop(0.55, '#1a140f'); g.addColorStop(1, '#0d0b09'); x.fillStyle = g; x.fillRect(0, 0, w, h); }, false);
+    S.fog = new THREE.Fog(0x0d0b09, 14, 34);
+    S.environment = this.envTex; S.environmentIntensity = 0.55;
+    S.add(new THREE.HemisphereLight(0xfff1e0, 0x15100b, 0.5));
+    const spot = (col, I, pos, shadow) => { const L = new THREE.SpotLight(col, I, 40, 0.55, 0.7, 2); L.position.set(...pos); L.target.position.set(0, 0.4, 0); if (shadow && this.renderer.shadowMap.enabled) { L.castShadow = true; L.shadow.mapSize.set(1024, 1024); L.shadow.bias = -0.0005; } S.add(L, L.target); return L; };
+    spot(0xffffff, 520, [3, 9, 5], true); spot(0xffb347, 260, [-6, 4, -7]); spot(0xdfe8ff, 140, [-7, 3, 5]);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x15120e, roughness: 0.45, metalness: 0.25 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; S.add(floor);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (x) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(245,165,36,.16)'); g.addColorStop(1, 'rgba(245,165,36,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }, false), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.rotation.x = -Math.PI / 2; glow.position.y = 0.004; S.add(glow);
+    const table = sr.table = new THREE.Group();
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.26, 0.08, 96), new THREE.MeshStandardMaterial({ color: 0x1c1814, roughness: 0.3, metalness: 0.7 }));
+    disc.position.y = 0.04; disc.receiveShadow = true;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.27, 3.34, 96), new THREE.MeshBasicMaterial({ color: 0xf5a524 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006;
+    table.add(disc); S.add(table, ring);
+  }
+  showCar(d, paint) {
+    if (!this.sr) this.initShowroom();
+    const sr = this.sr; if (sr.car) sr.table.remove(sr.car);
+    const { model } = this.cloneCar(d, paint);
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model), g = new THREE.Group();
+    model.position.set(-(box.min.x + box.max.x) / 2, 0.08 - box.min.y, -(box.min.z + box.max.z) / 2);
+    g.add(model); sr.table.add(g); sr.car = g;
+    if (sr.id !== d.id) sr.vel = 3.2; sr.id = d.id;
+  }
+  renderShowroom(dt) {
+    const sr = this.sr; if (!sr) return;
+    sr.vel += ((sr.drag ? 0 : 0.3) - sr.vel) * Math.min(1, dt * 2.2);
+    sr.table.rotation.y += sr.vel * dt;
+    const w = innerWidth, h = innerHeight, asp = w / h, wide = w > 760, cam = sr.cam, t = Math.tan(14 * Math.PI / 180);
+    const frac = wide ? Math.max(0.45, 1 - 460 / w) : 0.95, r = Math.max(9.5, 2.7 / (t * asp * frac));
+    cam.aspect = asp; cam.position.set(0, 1.25 + r * 0.17, r); cam.lookAt(0, 0.62, 0);
+    if (wide) cam.setViewOffset(w, h, -w * Math.max(0.21, Math.min(0.27, 230 / w)), 0, w, h); else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
+    this.renderer.toneMappingExposure = 1;
+    this.renderer.render(sr.scene, cam);
+  }
 }
 
 // ---------------------------------------------------------------- marcas de pneu (fita no chão, buffer circular)

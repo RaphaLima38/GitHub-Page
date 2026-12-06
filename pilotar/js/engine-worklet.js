@@ -142,6 +142,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     this.crank = 0; this.rpmS = 900; this.loadS = 0; this.flap = 0; this.tPrev = 0;
     this.shiftT = 0; this.shiftN = 1; this.blipT = 0; this.pops = [];
     this.port.onmessage = e => {
+      if (e.data.stop) { this.dead = true; return; }
       const d = e.data;
       if (d.pop) this.popBurst(d.pop * pf.popScale);
       if (d.shift) { this.shiftN = this.shiftT = Math.round(pf.shift.dur * fs); if (pf.shift.pop) this.addPop(0.008 + this.rand() * 0.01, 0.45 + this.rand() * 0.2, 'crack'); }
@@ -174,6 +175,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     }
   }
   process(_, outputs, P) {
+    if (this.dead) return false;
     const out = outputs[0][0]; if (!out) return true;
     const fs = this.fs, N = out.length, vol = P.volume[0], rpmT = P.rpm[0], loadT = P.load[0], pf = this.pf, LIMIT = pf.limit;
     for (let i = 0; i < N; i++) {
