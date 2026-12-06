@@ -126,10 +126,15 @@ export class Car {
       if (this.gear < 1) this.gear = 1;
       const rpmAt = g => 1800 + v / S.gears[g - 1] * 7200;
       if (rpmAt(this.gear) > 8900 && this.gear < S.gears.length && this.thr > 0.2) this.gear++;
-      else if (this.gear > 1 && rpmAt(this.gear) < 4300) { this.gear--; if (this.thr < 0.2 && v > 8) this.pop = 0.4 + Math.random() * 0.3; }
+      else if (this.gear > 1 && rpmAt(this.gear) < 4300) {
+        this.gear--; this.downshift = (this.downshift || 0) + 1;
+        if (this.thr < 0.5 && v > 6) this.blipT = 0.17;                       // PDK: acelerada automática para igualar o giro
+        if (this.thr < 0.2 && v > 8) this.pop = 0.4 + Math.random() * 0.3;
+      }
     }
     const base = this.gear === -1 ? 1800 + Math.abs(vx) / 8 * 4000 : 1800 + v / S.gears[this.gear - 1] * 7200;
-    const tgtRpm = clamp(Math.max(base + this.spin * 3500, 950 + this.thr * 1500), 900, 9100);
+    this.blipT = Math.max(0, (this.blipT || 0) - dt);
+    const tgtRpm = clamp(Math.max(base + this.spin * 3500 + (this.blipT > 0 ? 900 : 0), 950 + this.thr * 1500), 900, 9100);
     this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * 10);
     if (this.thr < 0.1 && this.rpm > 7200 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
     this.pop = Math.max(0, this.pop - dt);

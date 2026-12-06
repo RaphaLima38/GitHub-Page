@@ -1,7 +1,7 @@
-import { Car, DriftScore, clamp } from './physics.js?v=2.1.0';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.1.0';
-import { World } from './render.js?v=2.1.0';
-import { Snd } from './audio.js?v=2.1.0';
+import { Car, DriftScore, clamp } from './physics.js?v=2.2.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.2.0';
+import { World } from './render.js?v=2.2.0';
+import { Snd } from './audio.js?v=2.2.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -37,7 +37,29 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = 0; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = 0; if (state.phase === 'race') togglePause(true); });
-const touch = { steer: 0, gas: 0, brake: 0, hb: 0 };
+const touch = { steer: 0, gas: 0, brake: 0, hb: 0, l: 0, r: 0, wheel: 0, tilt: 0 };
+opt.touch = store.get('touch', 'botoes'); opt.autoGas = store.get('autoGas', false);
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let tiltZero = 0, tiltRaw = 0, tiltOn = false;
+function enableTilt() {
+  const go = () => { if (tiltOn) return; tiltOn = true;
+    addEventListener('devicemotion', e => {
+      const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+      const sg = IOS ? -1 : 1, ux = g.x * sg, uy = g.y * sg;
+      const th = (screen.orientation ? screen.orientation.angle : (window.orientation || 0)) || 0;
+      let d = Math.atan2(-ux, uy) * 180 / Math.PI + th; while (d > 180) d -= 360; while (d < -180) d += 360;
+      tiltRaw = d;
+    });
+  };
+  if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') go(); else msg('Permita o sensor de movimento para inclinar', 2); }).catch(() => {});
+  else go();
+}
+function tiltSteer() { let d = tiltRaw - tiltZero; while (d > 180) d -= 360; while (d < -180) d += 360; return clamp(d / 32, -1, 1); }
+function setTouchMode(m) {
+  opt.touch = m; store.set('touch', m); document.body.dataset.touch = m;
+  document.querySelectorAll('[data-touch]').forEach(b => b.classList.toggle('sel', b.dataset.touch === m));
+  if (m === 'inclinar') enableTilt();
+}
 function readInput(p, n) {
   const k = KEYS[p], dz = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
   const on = list => list.some(c => keys[c]) ? 1 : 0;
@@ -46,33 +68,68 @@ function readInput(p, n) {
     const k2 = KEYS[1];
     inp = { gas: Math.max(inp.gas, on(k2.gas)), brake: Math.max(inp.brake, on(k2.brake)), steer: clamp(inp.steer + on(k2.right) - on(k2.left), -1, 1), hb: Math.max(inp.hb, on(k2.hb)) };
   }
-  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-  const pad = pads[n === 1 ? 0 : p];
+  const pad = pads()[n === 1 ? 0 : p];
   if (pad) {
     const sx = dz(pad.axes[0] || 0), bt = i => (pad.buttons[i] ? pad.buttons[i].value : 0);
     if (Math.abs(sx) > 0) inp.steer = Math.sign(sx) * Math.pow(Math.abs(sx), 1.4);
-    inp.gas = Math.max(inp.gas, bt(7), bt(0) * 0); inp.brake = Math.max(inp.brake, bt(6));
+    if (bt(14) || bt(15)) inp.steer = bt(15) - bt(14);
+    inp.gas = Math.max(inp.gas, bt(7)); inp.brake = Math.max(inp.brake, bt(6));
     inp.hb = Math.max(inp.hb, bt(0), bt(2), bt(5));
-    if (pad.buttons[9] && pad.buttons[9].pressed && !state.padStart) { state.padStart = true; togglePause(); } else if (pad.buttons[9] && !pad.buttons[9].pressed) state.padStart = false;
   }
-  if (p === 0 && MOBILE) { inp.steer = touch.steer || inp.steer; inp.gas = Math.max(inp.gas, touch.gas); inp.brake = Math.max(inp.brake, touch.brake); inp.hb = Math.max(inp.hb, touch.hb); }
+  if (p === 0 && MOBILE && !pad) {
+    const st = opt.touch === 'deslizar' ? touch.steer : opt.touch === 'volante' ? touch.wheel : opt.touch === 'inclinar' ? tiltSteer() : touch.r - touch.l;
+    inp.steer = st || inp.steer;
+    inp.gas = Math.max(inp.gas, touch.gas, opt.autoGas && !touch.brake ? 1 : 0); inp.brake = Math.max(inp.brake, touch.brake); inp.hb = Math.max(inp.hb, touch.hb);
+  }
   return inp;
 }
+const pads = () => navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected) : [];
+addEventListener('gamepadconnected', e => { document.body.classList.add('pad'); msg(`CONTROLE CONECTADO`, 1.6); });
+addEventListener('gamepaddisconnected', () => { if (!pads().length) document.body.classList.remove('pad'); });
+// menus pelo controle: A confirma, B volta, LB/RB ou ←/→ trocam a pista, ↑/↓ trocam o modo, Start pausa
+const padPrev = {};
+function padMenu() {
+  const pad = pads()[0]; if (!pad) return;
+  const pressed = i => pad.buttons[i] && pad.buttons[i].pressed, edge = i => { const p = pressed(i), was = padPrev[i]; padPrev[i] = p; return p && !was; };
+  const A = edge(0), B = edge(1), L = edge(4) || edge(14), R = edge(5) || edge(15), U = edge(12), D = edge(13), S = edge(9);
+  if (S && (state.phase === 'race' || state.phase === 'count' || state.phase === 'paused')) togglePause();
+  if (state.phase === 'menu') {
+    if (L || R) { const ids = TRACKS.map(t => t.id), i = (ids.indexOf(opt.track) + (R ? 1 : -1) + ids.length) % ids.length; document.querySelector(`.track[data-id="${ids[i]}"]`).click(); }
+    if (U || D) { const btns = [...document.querySelectorAll('[data-mode]')].filter(b => !b.disabled), i = btns.findIndex(b => b.dataset.mode === opt.mode); btns[(i + (D ? 1 : -1) + btns.length) % btns.length].click(); }
+    if (A) start();
+  } else if (state.phase === 'paused') { if (A) togglePause(); if (B) toMenu(); }
+  else if (state.phase === 'results') { if (A) start(); if (B) toMenu(); }
+}
 if (MOBILE) {
-  document.body.classList.add('mobile');
+  document.body.classList.add('mobile'); setTouchMode(opt.touch);
+  const press = (el, fn) => {
+    el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} fn(1, e); el.classList.add('on'); Snd.init(); });
+    const off = e => { fn(0, e); el.classList.remove('on'); };
+    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
+  };
+  // deslizar
   const zone = $('steerZone'), knob = $('steerKnob'); let sid = null, x0 = 0;
   const set = v => { touch.steer = v; knob.style.transform = `translateX(${v * 80}px)`; };
   zone.addEventListener('pointerdown', e => { e.preventDefault(); sid = e.pointerId; x0 = e.clientX; try { zone.setPointerCapture(sid); } catch (_) {} set(0); Snd.init(); });
   zone.addEventListener('pointermove', e => { if (e.pointerId === sid) set(clamp((e.clientX - x0) / 75, -1, 1)); });
   const end = e => { if (e.pointerId === sid) { sid = null; set(0); } };
   zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
-  document.querySelectorAll('.pedal').forEach(el => {
-    const k = el.dataset.k;
-    el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} touch[k] = 1; el.classList.add('on'); });
-    const off = () => { touch[k] = 0; el.classList.remove('on'); };
-    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
-  });
+  // botões
+  press($('btnL'), v => { touch.l = v; }); press($('btnR'), v => { touch.r = v; });
+  // volante: gire o dedo em volta do centro
+  const wh = $('wheel'); let wid = null, a0 = 0, base = 0;
+  const ang = e => { const r = wh.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
+  const setW = d => { touch.wheel = clamp(d / 100, -1, 1); wh.style.transform = `rotate(${clamp(d, -130, 130)}deg)`; };
+  wh.addEventListener('pointerdown', e => { e.preventDefault(); wid = e.pointerId; try { wh.setPointerCapture(wid); } catch (_) {} a0 = ang(e); base = touch.wheel * 100; wh.classList.add('on'); Snd.init(); });
+  wh.addEventListener('pointermove', e => { if (e.pointerId !== wid) return; let d = ang(e) - a0; while (d > 180) d -= 360; while (d < -180) d += 360; setW(base + d); });
+  const wEnd = e => { if (e.pointerId !== wid) return; wid = null; wh.classList.remove('on'); setW(0); };
+  wh.addEventListener('pointerup', wEnd); wh.addEventListener('pointercancel', wEnd);
+  // pedais
+  document.querySelectorAll('.pedal').forEach(el => press(el, v => { touch[el.dataset.k] = v; }));
   $('pauseBtn').addEventListener('click', () => togglePause());
+  $('recal').addEventListener('click', () => { tiltZero = tiltRaw; msg('VOLANTE CENTRALIZADO', 1); });
+  document.querySelectorAll('[data-touch]').forEach(b => b.onclick = () => setTouchMode(b.dataset.touch));
+  const ag = $('autoGas'); ag.classList.toggle('sel', opt.autoGas); ag.onclick = () => { opt.autoGas = !opt.autoGas; store.set('autoGas', opt.autoGas); ag.classList.toggle('sel', opt.autoGas); };
 }
 
 // ---------------------------------------------------------------- som
@@ -107,6 +164,7 @@ function start() {
   $('hud').className = two ? 'two' : 'one';
   $('lights').style.display = 'flex'; document.querySelectorAll('#lights i').forEach(i => i.classList.remove('on'));
   drawMinimap(true);
+  if (MOBILE && opt.touch === 'inclinar') { enableTilt(); setTimeout(() => { tiltZero = tiltRaw; }, 400); }
   if (MOBILE && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {});
 }
 function togglePause(force) {
@@ -134,6 +192,7 @@ function collide(c, sc) {
       const side = (px - qx) * nx + (py - qy) * ny;
       if (side < 0.3 && t > 0 && t < 1) hitWall(c, px, py, -nx, -ny, 0.3 - side, sc);
     }
+    const [rx, ry, rw, rh] = T.rect; c.wallDist = Math.min(c.x - rx, rx + rw - c.x, c.y - ry, ry + rh - c.y);
     c.surface = 1; c.offroad = 0;
     return;
   }
@@ -143,7 +202,7 @@ function collide(c, sc) {
     if (pen > 0 && (!worst || pen > worst.pen)) worst = { px, py, pen, nx: (px - n.x) / n.d, ny: (py - n.y) / n.d };
   }
   if (worst) hitWall(c, worst.px, worst.py, worst.nx, worst.ny, worst.pen, sc);
-  const n = nearest(T, c.x, c.y, c.si, 12); c.si = n.i;
+  const n = nearest(T, c.x, c.y, c.si, 12); c.si = n.i; c.wallDist = T.wallD - n.d;
   const off = n.d > T.halfW + 0.3;
   c.surface = off ? T.offGrip : 1; c.offroad = off && T.offGrip < 1 ? 1 : 0;
 }
@@ -228,7 +287,8 @@ function update(dt) {
     else if (state.laps && state.two && cs.some(c => c.done) && state.raceT - Math.min(...cs.filter(c => c.done).map(c => c.finish)) > 12) finish();
   }
   state.msgT -= dt; if (state.msgT <= 0) $('msg').style.opacity = 0;
-  Snd.update(cs, state.two, dt);
+  const cm = world.cam, halfW = cm.h * Math.tan(16 * Math.PI / 180) * world.camera.aspect;
+  Snd.update(cs, state.two, dt, { x: cm.x, y: cm.y, halfW });
 }
 function laps(c, dt) {
   const T = state.T, prev = c.prevSi ?? c.si; c.prevSi = c.si;
@@ -337,6 +397,7 @@ function demoDrive(dt) {
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  padMenu();
   if (world && state.T) {
     world.menuShift = state.phase === 'menu' && innerWidth > 760;
     if (state.phase === 'menu') demoDrive(dt);
@@ -385,14 +446,14 @@ addEventListener('visibilitychange', () => { if (document.hidden && state.phase 
 // ---------------------------------------------------------------- início
 (async () => {
   try {
-    world = new World($('game'), opt.quality);
+    world = new World($('game'), opt.quality); if (MOBILE) world.zoom = 0.72;
   } catch (e) { $('loading').innerHTML = '<b>Seu navegador não conseguiu iniciar o WebGL.</b><br>Tente atualizar o navegador ou ativar a aceleração de hardware.'; return; }
   const [d] = await Promise.all([loadData(), world.loadCar('assets/gt3rs.glb', p => { $('loadBar').style.width = `${Math.round(p * 100)}%`; })]);
   data = d;
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
   buildMenu(); demoStart();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden');
-  window.__pilotar = { state, world, opt, Car, version: '2.1.0' };
-  console.info('PILOTAR v2.1.0');
+  window.__pilotar = { state, world, opt, Car, version: '2.2.0' };
+  console.info('PILOTAR v2.2.0');
   requestAnimationFrame(frame);
 })();

@@ -87,6 +87,22 @@ body.mobile.playing #touch{display:block}
 #pBrake{right:calc(max(16px,env(safe-area-inset-right)) + 104px);bottom:max(18px,env(safe-area-inset-bottom));width:86px;height:96px}
 #pHb{right:calc(max(16px,env(safe-area-inset-right)) + 104px);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 106px);width:86px;height:56px}
 #pauseBtn{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:12px;pointer-events:auto;background:var(--panel);border:1px solid var(--stroke);font-weight:900}
+/* modos de toque */
+#btnL,#btnR,#wheel,#recal{display:none}
+body[data-touch=deslizar] #steerTrack{display:block}body:not([data-touch=deslizar]) #steerTrack,body:not([data-touch=deslizar]) #steerZone{display:none}
+body[data-touch=botoes] #btnL,body[data-touch=botoes] #btnR{display:flex}
+body[data-touch=volante] #wheel{display:block}
+body[data-touch=inclinar] #recal{display:block}
+.tbtn{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));width:104px;height:104px;border-radius:24px;pointer-events:auto;touch-action:none;align-items:center;justify-content:center;background:rgba(16,13,10,.6);border:1px solid var(--stroke);font:900 34px Inter;color:var(--silver)}
+.tbtn.on{background:rgba(245,165,36,.55);color:#130d05}
+#btnL{left:max(16px,env(safe-area-inset-left))}#btnR{left:calc(max(16px,env(safe-area-inset-left)) + 116px)}
+#wheel{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:170px;height:170px;border-radius:50%;pointer-events:auto;touch-action:none;border:14px solid rgba(30,25,20,.85);box-shadow:inset 0 0 0 2px #4a4036,0 0 0 2px #4a4036;background:radial-gradient(circle,rgba(16,13,10,.7) 0 26%,transparent 27%);transition:transform .18s cubic-bezier(.3,1.4,.5,1)}
+#wheel.on{transition:none}
+#wheel::before{content:'';position:absolute;left:50%;top:-14px;width:6px;height:22px;margin-left:-3px;background:var(--amber);border-radius:3px}
+#wheel::after{content:'';position:absolute;left:12%;right:12%;top:50%;height:10px;margin-top:-5px;background:rgba(60,52,44,.9);border-radius:5px}
+#recal{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));pointer-events:auto;padding:10px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--stroke);font:700 12px Inter;color:var(--silver)}
+body.pad #touch{display:none!important}
+.mobileOnly{display:none}body.mobile .mobileOnly{display:block}
 body.mobile .panel{bottom:auto;top:10px;min-width:0;padding:6px 10px}body.mobile .spd b{font-size:26px}body.mobile #minimap{display:none}body.mobile .keys{display:none}
 body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 @media (max-width:760px){#tracks{grid-template-columns:1fr}.overlay{background:rgba(13,11,9,.88)}#menu{padding-left:16px}}
@@ -96,12 +112,12 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Carregando o GT3 RS…</div><div class="tag mono" style="color:var(--amber)">versão 2.1</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Carregando o GT3 RS…</div><div class="tag mono" style="color:var(--amber)">versão 2.2</div></div>
 
 <div class="overlay hidden" id="menu">
   <div class="card">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="tag">drift com o GT3 RS</span><span class="ver mono" title="Versão do jogo">v2.1</span></div>
-    <div class="news">Novo na v2.1: som realista, com o motor boxer de 6 cilindros simulado, pneus, vento e eco das pistas.</div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="tag">drift com o GT3 RS</span><span class="ver mono" title="Versão do jogo">v2.2</span></div>
+    <div class="news">Novo na v2.2: blip do câmbio nas reduções, assobio das engrenagens, uivo de admissão, estouros no escape, chirp dos pneus e eco nos muros. No celular: controle Bluetooth e novos comandos de toque (botões, volante e inclinar).</div>
     <h2>Pista</h2>
     <div id="tracks"></div>
     <h2>Modo</h2>
@@ -114,6 +130,9 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
       <div><h2>Ajuda no contraesterço</h2><div class="seg small"><button data-assist="forte">Forte</button><button data-assist="media">Média</button><button data-assist="desligada">Desligada</button></div></div>
       <div><h2>Gráficos</h2><div class="seg small"><button data-quality="alto">Alto</button><button data-quality="medio">Médio</button><button data-quality="baixo">Baixo</button></div></div>
     </div>
+    <div class="mobileOnly"><h2>Comando por toque</h2><div class="seg small"><button data-touch="botoes">Botões</button><button data-touch="volante">Volante</button><button data-touch="inclinar">Inclinar</button><button data-touch="deslizar">Deslizar</button></div>
+      <div class="seg small" style="margin-top:8px"><button id="autoGas">Acelerador automático</button></div>
+      <div class="tag" style="margin-top:6px">Com um controle Bluetooth conectado, os comandos de toque somem e o controle assume.</div></div>
     <button id="play">ACELERAR</button>
     <div class="keys">
       <div><b>Jogador 1</b><kbd>W</kbd> acelerar <kbd>S</kbd> freio/ré <kbd>A</kbd><kbd>D</kbd> direção <kbd>Espaço</kbd> freio de mão</div>
@@ -145,6 +164,9 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 
 <div id="touch">
   <div id="steerZone"><div id="steerTrack"><div id="steerKnob"></div></div></div>
+  <div class="tbtn" id="btnL">◀</div><div class="tbtn" id="btnR">▶</div>
+  <div id="wheel"></div>
+  <button id="recal">Centralizar</button>
   <div class="pedal" id="pHb" data-k="hb">FREIO DE MÃO</div>
   <div class="pedal" id="pBrake" data-k="brake">FREIO</div>
   <div class="pedal" id="pGas" data-k="gas">ACELERAR</div>
@@ -152,6 +174,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=2.1.0"></script>
+<script type="module" src="js/main.js?v=2.2.0"></script>
 </body>
 </html>
