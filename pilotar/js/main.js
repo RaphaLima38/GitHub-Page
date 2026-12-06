@@ -1,0 +1,444 @@
+import { Car, DriftScore, clamp } from './physics.js';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js';
+import { World } from './render.js';
+
+const $ = id => document.getElementById(id);
+const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
+const PCOL = ['#ffb347', '#ff4a3d'];
+const MOBILE = matchMedia('(pointer: coarse)').matches;
+const store = { get: (k, d) => { try { const v = localStorage.getItem('pilotar2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('pilotar2_' + k, JSON.stringify(v)); } catch (e) {} } };
+
+// ---------------------------------------------------------------- opções
+const opt = { track: store.get('track', 'serra'), mode: 'drift', assist: store.get('assist', 'media'), quality: store.get('quality', MOBILE ? 'baixo' : 'alto'), sound: store.get('sound', true) };
+const ASSIST = { forte: 0.85, media: 0.6, desligada: 0.15 };
+
+// ---------------------------------------------------------------- dados de contribuições
+async function loadData() {
+  try { const r = await fetch(DATA_URL, { cache: 'no-store' }); if (!r.ok) throw 0; const j = await r.json(); if (j.days && j.days.length) return j; } catch (e) {}
+  const out = [], end = new Date(); end.setHours(12); const st = new Date(end); st.setDate(st.getDate() - 364 - st.getDay());
+  let s = 38; for (let d = new Date(st); d <= end; d.setDate(d.getDate() + 1)) { s = (s * 16807) % 2147483647; out.push([d.toISOString().slice(0, 10), [0, 0, 0, 1, 1, 2, 3, 4][s % 8]]); }
+  return { days: out, total: null, demo: true };
+}
+
+// ---------------------------------------------------------------- entrada: teclado, controle e toque
+const keys = {};
+const KEYS = [
+  { gas: ['KeyW'], brake: ['KeyS'], left: ['KeyA'], right: ['KeyD'], hb: ['Space'] },
+  { gas: ['ArrowUp'], brake: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], hb: ['ShiftRight'] },
+];
+const GAME_CODES = new Set(KEYS.flatMap(k => Object.values(k).flat()));
+addEventListener('keydown', e => {
+  if (GAME_CODES.has(e.code) && state.phase !== 'menu') e.preventDefault();
+  if (e.repeat) return; keys[e.code] = 1;
+  if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
+  if (e.code === 'KeyM') toggleSound();
+  if (e.code === 'KeyR' && (state.phase === 'race' || state.phase === 'paused')) start();
+});
+addEventListener('keyup', e => { keys[e.code] = 0; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = 0; if (state.phase === 'race') togglePause(true); });
+const touch = { steer: 0, gas: 0, brake: 0, hb: 0 };
+function readInput(p, n) {
+  const k = KEYS[p], dz = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
+  const on = list => list.some(c => keys[c]) ? 1 : 0;
+  let inp = { gas: on(k.gas), brake: on(k.brake), steer: on(k.right) - on(k.left), hb: on(k.hb) };
+  if (n === 1) {   // 1 jogador: setas também controlam
+    const k2 = KEYS[1];
+    inp = { gas: Math.max(inp.gas, on(k2.gas)), brake: Math.max(inp.brake, on(k2.brake)), steer: clamp(inp.steer + on(k2.right) - on(k2.left), -1, 1), hb: Math.max(inp.hb, on(k2.hb)) };
+  }
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  const pad = pads[n === 1 ? 0 : p];
+  if (pad) {
+    const sx = dz(pad.axes[0] || 0), bt = i => (pad.buttons[i] ? pad.buttons[i].value : 0);
+    if (Math.abs(sx) > 0) inp.steer = Math.sign(sx) * Math.pow(Math.abs(sx), 1.4);
+    inp.gas = Math.max(inp.gas, bt(7), bt(0) * 0); inp.brake = Math.max(inp.brake, bt(6));
+    inp.hb = Math.max(inp.hb, bt(0), bt(2), bt(5));
+    if (pad.buttons[9] && pad.buttons[9].pressed && !state.padStart) { state.padStart = true; togglePause(); } else if (pad.buttons[9] && !pad.buttons[9].pressed) state.padStart = false;
+  }
+  if (p === 0 && MOBILE) { inp.steer = touch.steer || inp.steer; inp.gas = Math.max(inp.gas, touch.gas); inp.brake = Math.max(inp.brake, touch.brake); inp.hb = Math.max(inp.hb, touch.hb); }
+  return inp;
+}
+if (MOBILE) {
+  document.body.classList.add('mobile');
+  const zone = $('steerZone'), knob = $('steerKnob'); let sid = null, x0 = 0;
+  const set = v => { touch.steer = v; knob.style.transform = `translateX(${v * 80}px)`; };
+  zone.addEventListener('pointerdown', e => { e.preventDefault(); sid = e.pointerId; x0 = e.clientX; try { zone.setPointerCapture(sid); } catch (_) {} set(0); Snd.init(); });
+  zone.addEventListener('pointermove', e => { if (e.pointerId === sid) set(clamp((e.clientX - x0) / 75, -1, 1)); });
+  const end = e => { if (e.pointerId === sid) { sid = null; set(0); } };
+  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
+  document.querySelectorAll('.pedal').forEach(el => {
+    const k = el.dataset.k;
+    el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} touch[k] = 1; el.classList.add('on'); });
+    const off = () => { touch[k] = 0; el.classList.remove('on'); };
+    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
+  });
+  $('pauseBtn').addEventListener('click', () => togglePause());
+}
+
+// ---------------------------------------------------------------- som (motor, pneus, batidas, pipocos)
+const Snd = {
+  ctx: null, chans: [],
+  init() {
+    if (this.ctx) return;
+    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+    const ctx = this.ctx; this.master = ctx.createGain(); this.master.gain.value = opt.sound ? 0.5 : 0; this.master.connect(ctx.destination);
+    const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.noise = buf;
+    for (let k = 0; k < 2; k++) {
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(); pan.connect(this.master);
+      const eg = ctx.createGain(); eg.gain.value = 0;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 4;
+      const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
+      const o2 = ctx.createOscillator(); o2.type = 'square';
+      const o3 = ctx.createOscillator(); o3.type = 'triangle';
+      const g2 = ctx.createGain(); g2.gain.value = 0.35; const g3 = ctx.createGain(); g3.gain.value = 0.6;
+      o1.connect(lp); o2.connect(g2); g2.connect(lp); o3.connect(g3); g3.connect(lp); lp.connect(eg); eg.connect(pan);
+      [o1, o2, o3].forEach(o => o.start());
+      const ns = ctx.createBufferSource(); ns.buffer = buf; ns.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 6;
+      const sg = ctx.createGain(); sg.gain.value = 0; ns.connect(bp); bp.connect(sg); sg.connect(pan); ns.start();
+      this.chans.push({ pan, eg, lp, o1, o2, o3, sg, bp, popT: 0 });
+    }
+  },
+  update(cars, two) {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.chans.forEach((a, k) => {
+      const c = cars[k];
+      if (!c) { a.eg.gain.setTargetAtTime(0, t, 0.05); a.sg.gain.setTargetAtTime(0, t, 0.05); return; }
+      if (a.pan.pan) a.pan.pan.setTargetAtTime(two ? (k ? 0.6 : -0.6) : 0, t, 0.1);
+      const f = c.rpm / 60 * 1.5;
+      a.o1.frequency.setTargetAtTime(f, t, 0.02); a.o2.frequency.setTargetAtTime(f * 2.01, t, 0.02); a.o3.frequency.setTargetAtTime(f * 0.5, t, 0.02);
+      a.lp.frequency.setTargetAtTime(420 + c.thr * 2200 + c.rpm * 0.15, t, 0.03);
+      a.eg.gain.setTargetAtTime(0.05 + c.thr * 0.1, t, 0.04);
+      const sq = Math.max(0, Math.abs(c.slipR) - 0.1) * 0.6 + c.spin * 0.25 + (c.input.hb && c.speed > 3 ? 0.25 : 0);
+      a.sg.gain.setTargetAtTime(Math.min(0.2, sq * Math.min(1, c.speed / 12)), t, 0.05);
+      a.bp.frequency.setTargetAtTime(1300 + c.speed * 14, t, 0.1);
+      if (c.pop > 0 && t > a.popT) { a.popT = t + 0.05 + Math.random() * 0.1; this.burst(0.22, 300 + Math.random() * 600, 0.07, a.pan); }
+    });
+  },
+  burst(vol, freq, dur, dest) {
+    if (!this.ctx) return; const ctx = this.ctx, t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = this.noise;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f); f.connect(g); g.connect(dest || this.master); s.start(t, Math.random()); s.stop(t + dur + 0.02);
+  },
+  beep(f, d) { if (!this.ctx) return; const o = this.ctx.createOscillator(), g = this.ctx.createGain(), t = this.ctx.currentTime; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + d); },
+};
+function toggleSound() { Snd.init(); opt.sound = !opt.sound; store.set('sound', opt.sound); if (Snd.master) Snd.master.gain.value = opt.sound ? 0.5 : 0; $('optSound').textContent = opt.sound ? 'Som ligado' : 'Som desligado'; }
+
+// ---------------------------------------------------------------- estado do jogo
+const state = { phase: 'menu', cars: [], scores: [], views: [], T: null, raceT: 0, count: 0, two: false, msgT: 0 };
+let world, data, cones = [];
+const WIND = [1.1, -0.6];
+
+function msg(text, dur = 1.4, big = false) { const m = $('msg'); m.textContent = text; m.classList.toggle('big', big); m.style.opacity = 1; state.msgT = dur; }
+const fmt = t => { if (t == null) return '—'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
+
+function start() {
+  Snd.init();
+  const T = state.T = buildTrack(opt.track, data);
+  const two = state.two = opt.mode === 'duelo' && !MOBILE;
+  world.build(T);
+  const sp = spawnPoints(T);
+  state.cars = (two ? [0, 1] : [0]).map(i => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2]); c.assist = ASSIST[opt.assist]; return c; });
+  state.views = state.cars.map((c, i) => world.addCar(c, i === 1 ? 0xa3121b : null));
+  state.scores = state.cars.map(() => new DriftScore());
+  state.cars.forEach(c => { c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; c.lap = 0; c.half = false; c.lapStart = 0; c.best = null; c.laps = []; c.done = false; c.prevS = 0; c.stuck = 0; c.rw = [null, null]; c.wrong = 0; });
+  cones = [];
+  if (T.arena) { const meshes = world.cones(T.cones); cones = T.cones.map(([x, y], i) => ({ x, y, vx: 0, vy: 0, tilt: 0, ta: Math.random() * 6, hit: false, mesh: meshes[i] })); }
+  state.raceT = 0; state.count = 0; state.phase = 'count'; state.hits = 0; state.knocked = 0;
+  state.limit = opt.mode === 'drift' || T.arena ? 120 : 0;
+  state.laps = T.arena ? 0 : (opt.mode === 'tempo' || opt.mode === 'duelo' ? 3 : 0);
+  ['menu', 'pause', 'results'].forEach(id => $(id).classList.add('hidden'));
+  document.body.classList.add('playing');
+  $('hud').className = two ? 'two' : 'one';
+  $('lights').style.display = 'flex'; document.querySelectorAll('#lights i').forEach(i => i.classList.remove('on'));
+  drawMinimap(true);
+  if (MOBILE && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {});
+}
+function togglePause(force) {
+  if (state.phase === 'race' || state.phase === 'count') { state.prev = state.phase; state.phase = 'paused'; $('pause').classList.remove('hidden'); }
+  else if (state.phase === 'paused' && !force) { state.phase = state.prev; $('pause').classList.add('hidden'); }
+}
+function toMenu() { state.phase = 'menu'; document.body.classList.remove('playing'); ['pause', 'results'].forEach(id => $(id).classList.add('hidden')); $('menu').classList.remove('hidden'); demoStart(); }
+
+// ---------------------------------------------------------------- colisões
+function hitWall(c, px, py, nx, ny, pen, sc) {
+  c.x -= nx * pen; c.y -= ny * pen;
+  const [vpx, vpy] = c.pointVel(px, py), vn = vpx * nx + vpy * ny; if (vn <= 0) return;
+  const IZ = c.s.iz * 2.5, rx = px - c.x, ry = py - c.y, rn = rx * ny - ry * nx;
+  const j = 1.12 * vn / (1 / c.s.m + rn * rn / IZ); c.impulse(px, py, -j * nx, -j * ny, IZ);
+  const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty, rt = rx * ty - ry * tx;
+  const jt = clamp(vt / (1 / c.s.m + rt * rt / IZ), -0.3 * j, 0.3 * j); c.impulse(px, py, -jt * tx, -jt * ty, IZ);
+  if (vn > 3) { world.shake = Math.min(1.6, vn * 0.12); Snd.burst(Math.min(0.7, vn * 0.05), 260, 0.25); if (sc) sc.crash(); if (MOBILE && navigator.vibrate) navigator.vibrate(Math.min(80, vn * 6)); }
+}
+function collide(c, sc) {
+  const T = state.T;
+  if (T.arena) {
+    for (const [px, py] of c.points()) for (const [ax, ay, bx, by] of T.walls) {
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
+      const qx = ax + dx * t, qy = ay + dy * t, nx = -dy / Math.sqrt(l2), ny = dx / Math.sqrt(l2);  // normal para dentro (paredes em sentido horário)
+      const side = (px - qx) * nx + (py - qy) * ny;
+      if (side < 0.3 && t > 0 && t < 1) hitWall(c, px, py, -nx, -ny, 0.3 - side, sc);
+    }
+    c.surface = 1; c.offroad = 0;
+    return;
+  }
+  let worst = null;
+  for (const [px, py] of c.points()) {
+    const n = nearest(T, px, py, c.si, 18), pen = n.d - T.wallD;
+    if (pen > 0 && (!worst || pen > worst.pen)) worst = { px, py, pen, nx: (px - n.x) / n.d, ny: (py - n.y) / n.d };
+  }
+  if (worst) hitWall(c, worst.px, worst.py, worst.nx, worst.ny, worst.pen, sc);
+  const n = nearest(T, c.x, c.y, c.si, 12); c.si = n.i;
+  const off = n.d > T.halfW + 0.3;
+  c.surface = off ? T.offGrip : 1; c.offroad = off && T.offGrip < 1 ? 1 : 0;
+}
+function carCar(a, b) {
+  if (Math.hypot(a.x - b.x, a.y - b.y) > 6) return;
+  const box = c => { const co = Math.cos(c.h), si = Math.sin(c.h), { hl, hw } = c.s; return { ax: [[co, si], [-si, co]], pts: [[hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw]].map(([p, q]) => [c.x + p * co - q * si, c.y + p * si + q * co]) }; };
+  const A = box(a), B = box(b); let min = 1e9, n = null;
+  for (const ax of [...A.ax, ...B.ax]) {
+    const pa = A.pts.map(p => p[0] * ax[0] + p[1] * ax[1]), pb = B.pts.map(p => p[0] * ax[0] + p[1] * ax[1]);
+    const o = Math.min(Math.max(...pa), Math.max(...pb)) - Math.max(Math.min(...pa), Math.min(...pb)); if (o <= 0) return;
+    if (o < min) { min = o; n = ax; }
+  }
+  let [nx, ny] = n; if ((b.x - a.x) * nx + (b.y - a.y) * ny < 0) { nx = -nx; ny = -ny; }
+  a.x -= nx * min / 2; a.y -= ny * min / 2; b.x += nx * min / 2; b.y += ny * min / 2;
+  const pa = A.pts.reduce((p, q) => (q[0] * nx + q[1] * ny > p[0] * nx + p[1] * ny ? q : p)), pb = B.pts.reduce((p, q) => (q[0] * nx + q[1] * ny < p[0] * nx + p[1] * ny ? q : p));
+  const cp = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2], va = a.pointVel(...cp), vb = b.pointVel(...cp);
+  const vn = (vb[0] - va[0]) * nx + (vb[1] - va[1]) * ny; if (vn >= 0) return;
+  const IH = a.s.iz * 2.2, ra = (cp[0] - a.x) * ny - (cp[1] - a.y) * nx, rb = (cp[0] - b.x) * ny - (cp[1] - b.y) * nx;
+  const j = -1.2 * vn / (2 / a.s.m + ra * ra / IH + rb * rb / IH);
+  a.impulse(cp[0], cp[1], -j * nx, -j * ny, IH); b.impulse(cp[0], cp[1], j * nx, j * ny, IH);
+  if (-vn > 2.5) { world.shake = Math.min(1.4, -vn * 0.12); Snd.burst(Math.min(0.7, -vn * 0.06), 240, 0.25); state.scores.forEach(s => s.crash()); }
+}
+function coneHits(c) {
+  for (const k of cones) {
+    const dx = k.x - c.x, dy = k.y - c.y; if (dx * dx + dy * dy > 9) continue;
+    const co = Math.cos(c.h), si = Math.sin(c.h), lx = dx * co + dy * si, ly = -dx * si + dy * co;
+    if (Math.abs(lx) < c.s.hl + 0.3 && Math.abs(ly) < c.s.hw + 0.3) {
+      const sp = c.speed; k.vx = c.vx * 1.15 + (Math.random() - 0.5) * 3 + dx * 2; k.vy = c.vy * 1.15 + (Math.random() - 0.5) * 3 + dy * 2;
+      if (!k.hit) { k.hit = true; state.knocked++; Snd.burst(0.2, 900, 0.08); }
+      k.tilt = Math.min(1.57, k.tilt + 0.8); c.vx *= 0.995; c.vy *= 0.995; if (sp > 10) k.vz = 3;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- loop
+const STEP = 1 / 240;
+let acc = 0, last = performance.now();
+function update(dt) {
+  const cs = state.cars, T = state.T, locked = state.phase === 'count';
+  if (state.phase === 'count') {
+    state.count += dt; const n = Math.min(5, Math.floor(state.count / 0.7));
+    document.querySelectorAll('#lights i').forEach((el, i) => el.classList.toggle('on', i < n));
+    if (n > (state.lastN || 0)) Snd.beep(440, 0.12); state.lastN = n;
+    if (state.count > 3.5 + 0.4) { state.phase = 'race'; state.lastN = 0; Snd.beep(880, 0.35); msg('VAI!', 0.9, true); $('lights').style.display = 'none'; }
+  } else if (state.phase === 'race') state.raceT += dt;
+  cs.forEach((c, i) => { c.input = readInput(i, cs.length); });
+  acc += dt;
+  while (acc >= STEP) {
+    acc -= STEP;
+    cs.forEach((c, i) => { c.step(STEP, locked || c.done); collide(c, state.scores[i]); if (cones.length) coneHits(c); });
+    if (cs.length === 2) carCar(cs[0], cs[1]);
+  }
+  cs.forEach((c, i) => {
+    const sc = state.scores[i];
+    if (state.phase === 'race' && !c.done) sc.update(c, dt);
+    if (!T.arena) laps(c, dt);
+    // fumaça e marcas das rodas traseiras
+    const rw = c.rearWheels(), slide = Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + c.spin * 0.9 + (c.input.hb && c.speed > 3 ? 0.7 : 0);
+    const k = clamp(slide, 0, 1.2) * clamp(c.speed / 6, 0, 1) + (c.spin > 0.4 && c.speed < 6 ? c.spin * 0.8 : 0);
+    rw.forEach((w, j) => {
+      if (k > 0.08) {
+        const p = c.rw[j]; if (p) world.skids.add(p[0], p[1], w[0], w[1], Math.min(0.75, 0.25 + k * 0.45));
+        c.rw[j] = w;
+        const n = k * dt * 55; for (let e = 0; e < n || Math.random() < n - e; e++) { world.smoke.emit(w[0], w[1], c.vx, c.vy, Math.min(1, k)); if (e > 3) break; }
+      } else c.rw[j] = null;
+    });
+    // preso: volta para a pista
+    c.stuck = c.speed < 0.8 && c.input.gas && state.phase === 'race' ? c.stuck + dt : 0;
+    if (c.stuck > 2.5 && !T.arena) { const n = c.si; c.x = T.X[n]; c.y = T.Y[n]; c.h = Math.atan2(T.TY[n], T.TX[n]); c.vx = c.vy = c.r = 0; c.stuck = 0; msg('DE VOLTA À PISTA', 1); }
+  });
+  // cones
+  for (const k of cones) {
+    k.x += k.vx * dt; k.y += k.vy * dt; k.vx *= Math.pow(0.12, dt); k.vy *= Math.pow(0.12, dt);
+    k.mesh.position.set(k.x, 0, k.y); k.mesh.rotation.set(k.tilt * Math.cos(k.ta), k.ta, k.tilt * Math.sin(k.ta));
+  }
+  world.smoke.update(dt, cs, WIND);
+  cs.forEach((c, i) => world.syncCar(state.views[i], dt));
+  // fim de prova
+  if (state.phase === 'race') {
+    if (state.limit && state.raceT >= state.limit) finish();
+    else if (state.laps && cs.every(c => c.done)) finish();
+    else if (state.laps && state.two && cs.some(c => c.done) && state.raceT - Math.min(...cs.filter(c => c.done).map(c => c.finish)) > 12) finish();
+  }
+  state.msgT -= dt; if (state.msgT <= 0) $('msg').style.opacity = 0;
+  Snd.update(cs, state.two);
+}
+function laps(c, dt) {
+  const T = state.T, prev = c.prevSi ?? c.si; c.prevSi = c.si;
+  if (prev > T.N * 0.8 && c.si < T.N * 0.2 && c.half) {
+    const lt = state.raceT - c.lapStart; c.lapStart = state.raceT; c.lap++; c.half = false; c.laps.push(lt);
+    const key = 'lap_' + T.id, rec = store.get(key, null);
+    if (c.best == null || lt < c.best) c.best = lt;
+    if (rec == null || lt < rec) { store.set(key, lt); msg(`RECORDE DA PISTA ${fmt(lt)}`, 2); } else msg(`VOLTA ${fmt(lt)}`, 1.4);
+    if (state.laps && c.lap >= state.laps && !c.done) { c.done = true; c.finish = state.raceT; state.scores[c.id].bank(); }
+  }
+  if (c.si > T.N * 0.45 && c.si < T.N * 0.55) c.half = true;
+  const ds = T.S[c.si] - (c.prevS || 0); c.prevS = T.S[c.si];
+  if (Math.abs(ds) < 5) c.wrong = ds < -0.02 ? c.wrong + dt : Math.max(0, c.wrong - dt * 2);
+  if (c.wrong > 1.5) msg('CONTRAMÃO', 0.3);
+  // células do circuito de contribuições acendem na cor de quem passa
+  if (T.cells && state.phase === 'race') {
+    const g = T.grid; let changed = false;
+    for (const cell of T.cells) {
+      if (cell.owner === c.id) continue;
+      const cx = g.X0 + cell.c * g.PITCH + g.CELL / 2, cy = g.Y0 + cell.r * g.RS;
+      if (Math.abs(cx - c.x) < 2 && Math.abs(cy - c.y) < 2) { cell.owner = c.id; changed = true; }
+    }
+    if (changed) world.paintCells();
+  }
+}
+function finish() {
+  state.phase = 'results'; state.scores.forEach(s => s.bank());
+  const T = state.T, cs = state.cars, rows = [];
+  let title = 'FIM DE PROVA';
+  if (state.two) {
+    const byScore = state.laps ? [...cs].sort((a, b) => (b.done - a.done) || (a.finish - b.finish)) : [...cs].sort((a, b) => state.scores[b.id].total - state.scores[a.id].total);
+    title = `${byScore[0].id ? 'VERMELHO' : 'PRATA'} VENCE`;
+    byScore.forEach((c, i) => rows.push([`${i + 1}º · ${c.id ? 'Vermelho' : 'Prata'}`, state.laps ? (c.done ? fmt(c.finish) : 'não terminou') : '', `${state.scores[c.id].total.toLocaleString('pt-BR')} pts`]));
+  } else {
+    const c = cs[0], sc = state.scores[0], key = 'drift_' + T.id, rec = store.get(key, 0);
+    if (state.laps) { c.laps.forEach((t, i) => rows.push([`Volta ${i + 1}`, fmt(t), t === c.best ? 'melhor' : ''])); rows.push(['Recorde da pista', fmt(store.get('lap_' + T.id, null)), '']); }
+    rows.push(['Pontos de drift', sc.total.toLocaleString('pt-BR'), sc.total > rec ? 'novo recorde!' : `recorde ${rec.toLocaleString('pt-BR')}`]);
+    rows.push(['Maior combo', sc.best.toLocaleString('pt-BR'), '']);
+    if (cones.length) rows.push(['Cones derrubados', state.knocked, '']);
+    if (sc.total > rec) store.set(key, sc.total);
+  }
+  $('resTitle').textContent = title;
+  $('resTable').innerHTML = rows.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join('')}</tr>`).join('');
+  setTimeout(() => $('results').classList.remove('hidden'), 900);
+}
+
+// ---------------------------------------------------------------- HUD e minimapa
+function hud() {
+  if (state.phase === 'menu') return;
+  const cs = state.cars;
+  $('timer').textContent = state.limit ? fmt(Math.max(0, state.limit - state.raceT)) : fmt(state.raceT);
+  cs.forEach((c, i) => {
+    const sc = state.scores[i], k = i + 1;
+    $('spd' + k).textContent = Math.round(c.speed * 3.6);
+    $('gear' + k).textContent = c.gear === -1 ? 'R' : c.speed < 0.3 && !c.thr ? 'N' : c.gear;
+    $('rpm' + k).style.width = `${clamp((c.rpm - 900) / 8200, 0, 1) * 100}%`;
+    $('rpm' + k).classList.toggle('red', c.rpm > 8400);
+    $('score' + k).textContent = Math.round(sc.total).toLocaleString('pt-BR') + ' pts';
+    $('lap' + k).textContent = state.laps ? `Volta ${Math.min(c.lap + 1, state.laps)}/${state.laps}` : state.T.arena ? `Cones ${state.knocked}` : `Volta ${c.lap + 1}`;
+    const box = $('combo' + k);
+    box.classList.toggle('on', sc.combo > 0);
+    if (sc.combo > 0) { $('comboPts' + k).textContent = Math.round(sc.combo).toLocaleString('pt-BR'); $('comboMul' + k).textContent = 'x' + sc.mult; $('comboAng' + k).textContent = `${Math.round(sc.angle)}°`; }
+    if (sc.last && performance.now() - sc.last.t < 1600) { $('bank' + k).textContent = sc.last.lost ? `perdeu ${sc.last.lost.toLocaleString('pt-BR')}` : `+${sc.last.pts.toLocaleString('pt-BR')}`; $('bank' + k).className = 'bank show' + (sc.last.lost ? ' lost' : ''); }
+    else $('bank' + k).className = 'bank';
+  });
+  drawMinimap();
+}
+let mm = null;
+function drawMinimap(rebuild) {
+  const T = state.T, cv = $('minimap'), x = cv.getContext('2d'), W = cv.width, H = cv.height;
+  if (rebuild || !mm) {
+    const b = T.bounds, s = Math.min((W - 16) / (b.maxX - b.minX), (H - 16) / (b.maxY - b.minY));
+    mm = { s, ox: (W - (b.maxX - b.minX) * s) / 2 - b.minX * s, oy: (H - (b.maxY - b.minY) * s) / 2 - b.minY * s };
+    const bg = document.createElement('canvas'); bg.width = W; bg.height = H; const g = bg.getContext('2d');
+    g.lineJoin = g.lineCap = 'round';
+    if (T.arena) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2; const [x0, y0, w, h] = T.rect; g.strokeRect(x0 * s + mm.ox, y0 * s + mm.oy, w * s, h * s); }
+    else { g.beginPath(); for (let i = 0; i <= T.N; i++) { const j = i % T.N; g[i ? 'lineTo' : 'moveTo'](T.X[j] * s + mm.ox, T.Y[j] * s + mm.oy); } g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = Math.max(3, T.halfW * 2 * s); g.stroke(); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1.5; g.stroke(); }
+    mm.bg = bg;
+  }
+  x.clearRect(0, 0, W, H); x.drawImage(mm.bg, 0, 0);
+  state.cars.forEach(c => { x.fillStyle = PCOL[c.id]; x.beginPath(); x.arc(c.x * mm.s + mm.ox, c.y * mm.s + mm.oy, 4, 0, 6.283); x.fill(); });
+}
+
+// ---------------------------------------------------------------- menu (com carro dando voltas ao fundo)
+function demoStart() {
+  const T = state.T = buildTrack(opt.track, data); world.build(T);
+  const sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2]); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; c.rw = [null, null];
+  state.cars = [c]; state.views = [world.addCar(c, null)]; state.scores = [new DriftScore()]; cones = [];
+  if (T.arena) { const meshes = world.cones(T.cones); cones = T.cones.map(([x, y], i) => ({ x, y, vx: 0, vy: 0, tilt: 0, ta: 0, hit: false, mesh: meshes[i] })); }
+  drawMinimap(true);
+}
+function demoDrive(dt) {
+  const c = state.cars[0], T = state.T;
+  if (T.arena) { c.input = { gas: 0.7, brake: 0, steer: 0.85, hb: 0 }; }
+  else {
+    const ah = (c.si + 14) % T.N; let d = Math.atan2(T.Y[ah] - c.y, T.X[ah] - c.x) - c.h; while (d > Math.PI) d -= 6.283; while (d < -Math.PI) d += 6.283;
+    const kA = Math.abs(T.K[(c.si + 25) % T.N]) + Math.abs(T.K[(c.si + 12) % T.N]);
+    const lim = kA > 0.12 ? 13 : kA > 0.05 ? 20 : 32;
+    c.input = { gas: c.speed < lim ? 1 : 0, brake: c.speed > lim + 4 ? 1 : 0, steer: clamp(d * 2.2, -1, 1), hb: 0 };
+  }
+  for (let t = 0; t < dt; t += STEP) { c.step(STEP); collide(c, null); }
+  const rw = c.rearWheels(), k = clamp(Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + c.spin * 0.8, 0, 1) * clamp(c.speed / 6, 0, 1);
+  rw.forEach((w, j) => { if (k > 0.1) { const p = c.rw[j]; if (p) world.skids.add(p[0], p[1], w[0], w[1], 0.4); c.rw[j] = w; if (Math.random() < k * dt * 40) world.smoke.emit(w[0], w[1], c.vx, c.vy, k); } else c.rw[j] = null; });
+  world.smoke.update(dt, [c], WIND); world.syncCar(state.views[0], dt);
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (world && state.T) {
+    world.menuShift = state.phase === 'menu' && innerWidth > 760;
+    if (state.phase === 'menu') demoDrive(dt);
+    else if (state.phase !== 'paused') update(dt);
+    world.frame(dt, state.cars, state.two);
+    world.render(); hud();
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- UI do menu
+function buildMenu() {
+  const wrap = $('tracks'); wrap.innerHTML = '';
+  for (const { id } of TRACKS) {
+    const T = buildTrack(id, data), b = document.createElement('button');
+    b.className = 'track' + (id === opt.track ? ' sel' : ''); b.dataset.id = id;
+    const cv = document.createElement('canvas'); cv.width = 220; cv.height = 120; const g = cv.getContext('2d');
+    const bb = T.bounds, s = Math.min(200 / (bb.maxX - bb.minX), 104 / (bb.maxY - bb.minY)), ox = (220 - (bb.maxX - bb.minX) * s) / 2 - bb.minX * s, oy = (120 - (bb.maxY - bb.minY) * s) / 2 - bb.minY * s;
+    g.lineJoin = g.lineCap = 'round'; g.strokeStyle = '#f5a524'; g.lineWidth = 3;
+    if (T.arena) { const [x0, y0, w, h] = T.rect; g.strokeRect(x0 * s + ox, y0 * s + oy, w * s, h * s); g.fillStyle = '#ff6a1a'; T.cones.forEach(([x, y]) => g.fillRect(x * s + ox - 1, y * s + oy - 1, 2, 2)); }
+    else { g.beginPath(); for (let i = 0; i <= T.N; i += 2) { const j = i % T.N; g[i ? 'lineTo' : 'moveTo'](T.X[j] * s + ox, T.Y[j] * s + oy); } g.closePath(); g.stroke(); }
+    const len = T.arena ? 'livre' : `${(T.L / 1000).toFixed(2).replace('.', ',')} km`;
+    b.append(cv); b.insertAdjacentHTML('beforeend', `<b>${T.name}</b><small>${len}</small><span>${T.desc}</span>`);
+    b.onclick = () => { opt.track = id; store.set('track', id); document.querySelectorAll('.track').forEach(x => x.classList.toggle('sel', x === b)); syncModes(); demoStart(); };
+    wrap.append(b);
+  }
+  syncModes();
+}
+function syncModes() {
+  const arena = opt.track === 'patio';
+  document.querySelectorAll('[data-mode]').forEach(b => {
+    const m = b.dataset.mode; b.disabled = (arena && m === 'tempo') || (MOBILE && m === 'duelo');
+    b.classList.toggle('sel', m === opt.mode);
+    if (m === 'duelo') b.querySelector('small').textContent = arena ? 'quem fizer mais pontos em 2 min' : 'corrida de 3 voltas, mesma tela';
+  });
+  if ((arena && opt.mode === 'tempo') || (MOBILE && opt.mode === 'duelo')) { opt.mode = 'drift'; syncModes(); }
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { opt.mode = b.dataset.mode; syncModes(); });
+document.querySelectorAll('[data-assist]').forEach(b => { b.classList.toggle('sel', b.dataset.assist === opt.assist); b.onclick = () => { opt.assist = b.dataset.assist; store.set('assist', opt.assist); document.querySelectorAll('[data-assist]').forEach(x => x.classList.toggle('sel', x === b)); }; });
+document.querySelectorAll('[data-quality]').forEach(b => { b.classList.toggle('sel', b.dataset.quality === opt.quality); b.onclick = () => { store.set('quality', b.dataset.quality); location.reload(); }; });
+$('optSound').onclick = toggleSound; $('optSound').textContent = opt.sound ? 'Som ligado' : 'Som desligado';
+$('play').onclick = start; $('resume').onclick = () => togglePause(); $('restart').onclick = start; $('tomenu').onclick = toMenu; $('again').onclick = start; $('resMenu').onclick = toMenu;
+addEventListener('resize', () => world && world.resize());
+addEventListener('visibilitychange', () => { if (document.hidden && state.phase === 'race') togglePause(true); });
+
+// ---------------------------------------------------------------- início
+(async () => {
+  try {
+    world = new World($('game'), opt.quality);
+  } catch (e) { $('loading').innerHTML = '<b>Seu navegador não conseguiu iniciar o WebGL.</b><br>Tente atualizar o navegador ou ativar a aceleração de hardware.'; return; }
+  const [d] = await Promise.all([loadData(), world.loadCar('assets/gt3rs.glb', p => { $('loadBar').style.width = `${Math.round(p * 100)}%`; })]);
+  data = d;
+  $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
+  buildMenu(); demoStart();
+  $('loading').classList.add('hidden'); $('menu').classList.remove('hidden');
+  window.__pilotar = { state, world, opt, Car };
+  requestAnimationFrame(frame);
+})();
