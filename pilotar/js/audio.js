@@ -20,7 +20,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.2.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.3.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     this.ready = true;
   },
@@ -40,11 +40,15 @@ export const Snd = {
       ch.osc = [ctx.createOscillator(), ctx.createOscillator()]; ch.osc[0].type = 'sawtooth'; ch.osc[1].type = 'square';
       ch.osc.forEach(o => { o.connect(lp); o.start(); });
     }
-    // pneus: chiado tonal (três ressonâncias), arrasto, rolagem, vento, cascalho
-    const n1 = this.noiseSrc();
-    ch.sq = [this.filter('bandpass', 850, 14), this.filter('bandpass', 1300, 16), this.filter('bandpass', 1850, 18)];
-    ch.sqG = ctx.createGain(); ch.sqG.gain.value = 0;
-    ch.sq.forEach(f => { n1.connect(f); f.connect(ch.sqG); }); ch.sqG.connect(pan);
+    // pneus: guincho por stick-slip (worklet), arrasto, rolagem, vento, cascalho
+    ch.sqG = ctx.createGain(); ch.sqG.gain.value = 0; ch.sqG.connect(pan);
+    if (this.worklet) {
+      ch.tire = new AudioWorkletNode(ctx, 'tire-screech', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 5 + k * 7 } });
+      ch.tire.connect(ch.sqG);
+    } else {      // reserva: ruído filtrado com Q baixo
+      const n1 = this.noiseSrc(); ch.sq = [this.filter('bandpass', 700, 4), this.filter('bandpass', 1200, 5)];
+      ch.sq.forEach(f => { n1.connect(f); f.connect(ch.sqG); });
+    }
     const n2 = this.noiseSrc();
     ch.scrub = this.filter('bandpass', 420, 0.9); ch.scrubG = ctx.createGain(); ch.scrubG.gain.value = 0; n2.connect(ch.scrub); ch.scrub.connect(ch.scrubG); ch.scrubG.connect(pan);
     ch.roll = this.filter('lowpass', 240, 0.7); ch.rollG = ctx.createGain(); ch.rollG.gain.value = 0; n2.connect(ch.roll); ch.roll.connect(ch.rollG); ch.rollG.connect(pan);
@@ -101,7 +105,11 @@ export const Snd = {
       const squeal = clamp(slipR * 1.5 + slipF * 1.1 + c.spin * 0.45 + (hb ? 0.35 : 0), 0, 1) * clamp(spd / 9, 0, 1) * (c.surface < 1 ? 0.25 : 1);
       const surf = this.theme === 'tarde' ? 0.78 : this.theme === 'tunel' ? 1.08 : 1;   // concreto do pátio chia mais grave
       const wob = Math.sin(this.t * 7.1 + k) * 0.5 + Math.sin(this.t * 13.7 + k * 2) * 0.3;
-      ch.sq.forEach((f, i) => f.frequency.setTargetAtTime([820, 1260, 1800][i] * surf * (1 + wob * 0.06 + clamp(spd / 80, 0, 0.25)), t, 0.05));
+      if (ch.tire) {
+        const P = ch.tire.parameters;
+        P.get('slip').setTargetAtTime(squeal, t, 0.03); P.get('speed').setTargetAtTime(spd, t, 0.05);
+        P.get('lock').setTargetAtTime(hb ? 1 : 0, t, 0.05); P.get('surface').setTargetAtTime(surf, t, 0.1);
+      } else ch.sq.forEach((f, i) => f.frequency.setTargetAtTime([700, 1200][i] * surf * (1 + wob * 0.06), t, 0.05));
       // "chirp": o pneu volta a agarrar no fim do drift
       ch.sqPeak = Math.max(squeal, ch.sqPeak - dt * 0.9);
       if (ch.sqPeak > 0.45 && squeal < 0.12 && this.t - ch.lastChirp > 0.5 && spd > 6) { ch.lastChirp = this.t; ch.sqPeak = 0; this.chirp(ch, surf); }
@@ -112,8 +120,8 @@ export const Snd = {
       const wd = c.wallDist == null ? 99 : c.wallDist;
       ch.refl.delayTime.setTargetAtTime(clamp(2 * wd / 343, 0.004, 0.11), t, 0.05);
       ch.reflG.gain.setTargetAtTime(clamp(1 - wd / 9, 0, 1) * (this.theme === 'tunel' ? 0.5 : this.theme === 'noite' ? 0.38 : 0.25), t, 0.08);
-      ch.sqG.gain.setTargetAtTime(squeal * squeal * 0.55, t, 0.04);
-      ch.scrubG.gain.setTargetAtTime(clamp(Math.abs(c.beta) * spd / 25, 0, 1) * 0.18 + (hb ? 0.12 : 0), t, 0.05);
+      ch.sqG.gain.setTargetAtTime(ch.tire ? 0.9 : squeal * squeal * 0.4, t, 0.04);
+      ch.scrubG.gain.setTargetAtTime(clamp(Math.abs(c.beta) * spd / 25, 0, 1) * 0.1 + (hb ? 0.06 : 0), t, 0.05);
       ch.rollG.gain.setTargetAtTime(clamp(spd / 55, 0, 1) * 0.22, t, 0.1);
       ch.windG.gain.setTargetAtTime(Math.pow(clamp(spd / 70, 0, 1), 2) * 0.12, t, 0.15);
       ch.gravG.gain.setTargetAtTime(c.offroad && spd > 2 ? clamp(spd / 20, 0, 1) * 0.25 * (0.6 + Math.random() * 0.8) : 0, t, 0.03);
