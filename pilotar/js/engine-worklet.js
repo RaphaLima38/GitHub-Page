@@ -96,12 +96,12 @@ class EngineProcessor extends AudioWorkletProcessor {
   // de agudos e graves e o tamanho da cauda — assim nenhum soa igual ao outro nem tem nota fixa.
   addPop(delay, a, kind) {
     const fs = this.fs, R = this.rand, lr = (lo, hi) => lo * Math.pow(hi / lo, R());   // sorteio logarítmico
-    const bang = kind === 'bang', T = (bang ? lr(0.001, 0.0035) : lr(0.00025, 0.0013)) * fs;
+    const bang = kind === 'bang', T = (bang ? lr(0.002, 0.005) : lr(0.0006, 0.0022)) * fs;
     const b = 2.2 + R() * 2.3, tn = (bang ? lr(0.01, 0.035) : lr(0.003, 0.016)) * fs;
-    const thump = bang ? 0.6 + R() * 0.6 : (R() < 0.25 ? 0.2 + R() * 0.3 : 0), tb = lr(0.008, 0.03) * fs;
-    const hpF = lr(250, 1400), lpF = lr(90, 350);
+    const thump = bang ? 0.9 + R() * 0.6 : (R() < 0.6 ? 0.3 + R() * 0.4 : 0), tb = lr(0.01, 0.035) * fs;
+    const hpF = lr(110, 550), lpF = lr(60, 200), crF = lr(1400, 4000);
     this.pops.push({ t: Math.round(delay * fs), a, T, sK: Math.exp(-b / T), sE: 1, nK: Math.exp(-1 / tn), nE: 1, cN: 0.6 + R() * 0.7,
-      th: thump, bK: Math.exp(-1 / tb), bE: 1, hpA: 1 / (1 + TAU * hpF / fs), lpA: 1 - Math.exp(-TAU * lpF / fs), hx: 0, hy: 0, l1: 0, l2: 0,
+      th: thump, bK: Math.exp(-1 / tb), bE: 1, hpA: 1 / (1 + TAU * hpF / fs), lpA: 1 - Math.exp(-TAU * lpF / fs), crA: 1 - Math.exp(-TAU * crF / fs), hx: 0, hy: 0, cl: 0, l1: 0, l2: 0,
       send: R() * 0.15, life: Math.max(8 * T, 6 * tn, thump ? 6 * tb : 0), age: 0 });
   }
   // sequência de estouros ao tirar o pé / reduzir: grupos irregulares separados por silêncios,
@@ -191,8 +191,8 @@ class EngineProcessor extends AudioWorkletProcessor {
         const g = p.age++;
         let v = g < 8 * p.T ? p.a * (1 - g / p.T) * p.sE * 0.9 : 0; p.sE *= p.sK;
         const nz = this.rand() - 0.5, cr = nz * p.a * p.cN * p.nE; p.nE *= p.nK;
-        p.hy = p.hpA * (p.hy + cr - p.hx); p.hx = cr; v += p.hy * 1.1;           // estalo: ruído sem os graves
-        if (p.th) { p.l1 += (nz * p.a * p.th * p.bE - p.l1) * p.lpA; p.l2 += (p.l1 - p.l2) * p.lpA; p.bE *= p.bK; v += p.l2 * 3.2; }   // baque grave
+        p.hy = p.hpA * (p.hy + cr - p.hx); p.hx = cr; p.cl += (p.hy - p.cl) * p.crA; v += p.cl * 1.3;   // estalo: ruído sem o grave mais baixo e sem o chiado fino
+        if (p.th) { p.l1 += (nz * p.a * p.th * p.bE - p.l1) * p.lpA; p.l2 += (p.l1 - p.l2) * p.lpA; p.bE *= p.bK; v += p.l2 * 6.5; }   // baque grave
         popOut += v; popSend += v * p.send;
         if (g > p.life) this.pops.splice(j, 1);
       }
@@ -206,7 +206,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       // mecânico: tuchos/válvulas e bloco
       const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2 + (this.rand() - 0.5) * 0.02) * 0.05 * (0.3 + rpm / 9000)
         + this.block.run(blockIn) * 0.12;
-      let y = rad * 1.0 + intake * 0.9 + mech + popOut * 0.85;
+      let y = rad * 1.0 + intake * 0.9 + mech + popOut * 1.0;
       y = this.dc.run(this.outLp.run(y));
       y = Math.tanh(y * 0.9);                                      // só uma proteção suave, sem distorcer
       out[i] = y * vol;
