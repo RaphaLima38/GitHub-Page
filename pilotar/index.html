@@ -27,6 +27,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .brand{display:flex;align-items:baseline;gap:12px}
 h1.logo{margin:0;font:italic 900 clamp(40px,6vw,64px)/.95 Inter;letter-spacing:2px}h1.logo span{color:var(--amber)}
 .tag{color:var(--muted);font-size:13px}
+.ver{margin-left:auto;padding:2px 8px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);font-size:12px;font-weight:700}
+.news{margin-top:8px;padding:8px 10px;border-left:3px solid var(--amber);background:rgba(245,165,36,.08);color:var(--silver);font-size:12.5px;border-radius:0 8px 8px 0}
 h2{margin:20px 0 8px;font:600 13px Inter;color:var(--muted)}
 #tracks{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .track{display:grid;grid-template-columns:110px 1fr;grid-template-rows:auto auto 1fr;gap:0 12px;text-align:left;padding:10px;background:rgba(255,255,255,.03);border:1px solid var(--stroke);border-radius:12px}
@@ -94,11 +96,12 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Carregando o GT3 RS…</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Carregando o GT3 RS…</div><div class="tag mono" style="color:var(--amber)">versão 2.1</div></div>
 
 <div class="overlay hidden" id="menu">
   <div class="card">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="tag">drift com o GT3 RS</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="tag">drift com o GT3 RS</span><span class="ver mono" title="Versão do jogo">v2.1</span></div>
+    <div class="news">Novo na v2.1: som realista, com o motor boxer de 6 cilindros simulado, pneus, vento e eco das pistas.</div>
     <h2>Pista</h2>
     <div id="tracks"></div>
     <h2>Modo</h2>
@@ -149,6 +152,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=2.1.0"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
-import { Car, DriftScore, clamp } from './physics.js';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js';
-import { World } from './render.js';
-import { Snd } from './audio.js';
+import { Car, DriftScore, clamp } from './physics.js?v=2.1.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.1.0';
+import { World } from './render.js?v=2.1.0';
+import { Snd } from './audio.js?v=2.1.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -392,6 +392,7 @@ addEventListener('visibilitychange', () => { if (document.hidden && state.phase 
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
   buildMenu(); demoStart();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden');
-  window.__pilotar = { state, world, opt, Car };
+  window.__pilotar = { state, world, opt, Car, version: '2.1.0' };
+  console.info('PILOTAR v2.1.0');
   requestAnimationFrame(frame);
 })();
