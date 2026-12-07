@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.7.0';
+import { rng } from './tracks.js?v=2.8.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -344,7 +344,7 @@ export class World {
       if (p.front) p.steer.rotation.y = -c.delta;
       p.spin.rotation.x = p.driven ? c.wheelSpin : c.wheelRoll;
     }
-    const br = c.input.brake && c.speed > 0.5 || c.input.hb;
+    const bv = c.body()[0], br = c.input.brake && bv > 0.5 || c.input.gas && bv < -0.8 || c.input.hb;   // de ré, o acelerador é o freio
     for (const m of v.brakeMeshes) m.emissiveIntensity = br ? 6 : 1.2;
     const fl = c.pop > 0 && Math.random() < 0.6, fs = 0.7 + Math.random() * 0.9;
     for (const f of v.flames) { f.visible = fl && Math.random() < 0.85; if (f.visible) f.scale.set(fs * (v.flames.length > 1 ? 0.75 : 1), fs * (v.flames.length > 1 ? 0.75 : 1), 1); }
@@ -458,7 +458,7 @@ class Skids {
 // Desenho: quads virados para a câmera; a forma vem de um volume de ruído 3D (rolos de couve-flor que fervem com o
 // tempo), a luz de cada bocado é calculada pela densidade da própria nuvem (sombra interna, miolo mais escuro), mais
 // céu/chão, postes e faróis, e o contraluz que faz a fumaça brilhar contra o sol. Na terra/grama sai poeira.
-const SMOKE_Q = { baixo: [1100, 30], medio: [2000, 55], alto: [3200, 85] };   // [máx. partículas, partículas/s por roda]
+const SMOKE_Q = { baixo: [1300, 34], medio: [2400, 64], alto: [4000, 100] };   // (máx. 4096: índice na chave de ordenação)   // [máx. partículas, partículas/s por roda]
 const CAR_FLOOR = 0.16, CAR_BELT = 0.8;                                        // assoalho e linha de cintura (início da cabine)
 let SMOKE_NOISE = null;
 // volume 3D 64³ que se repete nas 3 direções: A = densidade "couve-flor" (Worley invertido em 3 escalas + ruído suave),
@@ -497,7 +497,8 @@ function smokeCar(c) {
   const S = c.s, ch = Math.cos(c.h), sh = Math.sin(c.h), U = Math.hypot(c.vx, c.vy);
   const ex = U > 0.5 ? c.vx / U : ch, ey = U > 0.5 ? c.vy / U : sh, cb = Math.abs(ex * ch + ey * sh), sb = Math.abs(-ex * sh + ey * ch);
   const hl = S.hl || 2.3, hw = S.hw || 0.95, Lw = 2.5 + 0.12 * U;
-  return { x: c.x, y: c.y, ch, sh, vx: c.vx, vy: c.vy, r: c.r || 0, U, ex, ey, hl, hw, hh: S.hh || 1.3,
+  const bv = c.vx * ch + c.vy * sh, I = c.input || {}, tl = I.brake && bv > 0.5 || I.gas && bv < -0.8 || I.hb ? 1 : 0;   // luz de freio acesa
+  return { x: c.x, y: c.y, ch, sh, vx: c.vx, vy: c.vy, r: c.r || 0, U, ex, ey, hl, hw, hh: S.hh || 1.3, tl,
     Lb: hl * cb + hw * sb, Wb: hl * sb + hw * cb, Lw, R2: (hl + 3.5 * Lw + 3) ** 2, N2: (hl + 1.5) ** 2 };
 }
 // empurra o ponto (lx, ly, z) para fora de uma caixa do carro; devolve a penetração e a normal em SM_N
@@ -520,7 +521,7 @@ class Smoke {
     this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'seed', 'tr', 'ao', 'dust']
       .map(k => (this[k] = new Float32Array(max)));
     this.key = new Uint32Array(max);
-    const sd = new THREE.Vector3(...th.sunDir).normalize(); this.sun = [sd.x, sd.z, sd.y];   // sol em coordenadas da física (x, y, altura)
+    const sd = new THREE.Vector3(...th.sunDir).normalize(); this.sun = [sd.x, sd.z, sd.y]; this.dark = !!th.lamps;   // sol em coordenadas da física (x, y, altura)
     const pg = new THREE.PlaneGeometry(1, 1), g = this.g = new THREE.InstancedBufferGeometry();
     g.index = pg.index; g.setAttribute('position', pg.attributes.position);
     this.at = ['iA', 'iB', 'iC'].map(k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; });
@@ -531,7 +532,8 @@ class Smoke {
       uCar: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uCarB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
       uAlb: { value: new THREE.Color(th.smoke).lerp(new THREE.Color(0xe4e6ea), 0.7) },
       uDust: { value: new THREE.Color(0xa88a66).lerp(gc, 0.35) },
-      uEnv: { value: new THREE.Color(0xffffff).multiplyScalar(0.1 + th.env * 0.4) },
+      // à noite/no túnel a fumaça espalha a luz da cidade e dos postes: nunca fica preta
+      uEnv: { value: new THREE.Color(0xffffff).multiplyScalar(0.1 + th.env * 0.4 + (th.lamps ? 0.16 : 0)) },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.lights), THREE.UniformsUtils.clone(THREE.UniformsLib.fog), U),
@@ -541,6 +543,8 @@ class Smoke {
 #include <fog_pars_vertex>
 #include <lights_pars_begin>
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
+uniform vec4 uCar[ 4 ]; uniform vec4 uCarB[ 4 ]; uniform int uNC;
+varying float vCd;
 varying vec2 vQ; varying vec4 vB; varying vec4 vC; varying vec3 vWp; varying float vSz; varying vec3 vVp;
 varying vec3 vSun; varying vec3 vL; varying vec3 vSky; varying vec3 vGnd; varying vec3 vLoc;
 void main() {
@@ -550,6 +554,7 @@ void main() {
   gl_Position = projectionMatrix * mvPosition;
   vQ = position.xy; vB = iB; vC = iC; vWp = wp; vSz = iA.w; vVp = mvPosition.xyz;
   vec3 cv = ( viewMatrix * vec4( iA.xyz, 1.0 ) ).xyz;
+  vCd = length( cv ) / max( iA.w, 0.1 );   // câmera dentro do bocado: some (senão cobre a tela toda)
   vSun = vec3( 0.0 ); vL = vec3( 0.0, 1.0, 0.0 ); vSky = ambientLightColor; vGnd = ambientLightColor; vLoc = vec3( 0.0 );
   #if NUM_DIR_LIGHTS > 0
     vSun = directionalLights[ 0 ].color; vL = directionalLights[ 0 ].direction;
@@ -572,12 +577,23 @@ void main() {
   }
   #pragma unroll_loop_end
   #endif
+  // lanternas traseiras (vermelho; forte com a luz de freio) iluminando a fumaça logo atrás do carro
+  for ( int k = 0; k < 4; k ++ ) {
+    if ( k >= uNC ) break;
+    vec4 cb = uCarB[ k ];
+    if ( cb.w <= 0.0 ) continue;
+    vec2 dd = iA.xz - uCar[ k ].xy;
+    float lx = dd.x * uCar[ k ].z + dd.y * uCar[ k ].w, ly = - dd.x * uCar[ k ].w + dd.y * uCar[ k ].z;
+    vec3 tp = vec3( lx + cb.x + 0.1, max( abs( ly ) - 0.6, 0.0 ), iA.y - 0.8 );
+    vLoc += vec3( 1.0, 0.13, 0.05 ) * cb.w * 3.0 / ( 1.0 + dot( tp, tp ) * 1.2 ) * ( lx < 0.3 - cb.x ? 1.0 : 0.15 );
+  }
   #include <fog_vertex>
 }`,
       fragmentShader: `#include <common>
 #include <fog_pars_fragment>
 uniform highp sampler3D uNoise; uniform vec3 uAlb; uniform vec3 uDust; uniform vec3 uEnv;
 uniform vec4 uCar[ 4 ]; uniform vec4 uCarB[ 4 ]; uniform int uNC;
+varying float vCd;
 varying vec2 vQ; varying vec4 vB; varying vec4 vC; varying vec3 vWp; varying float vSz; varying vec3 vVp;
 varying vec3 vSun; varying vec3 vL; varying vec3 vSky; varying vec3 vGnd; varying vec3 vLoc;
 float smkBox( vec3 p, vec3 b ) { vec3 q = abs( p ) - b; return length( max( q, 0.0 ) ) + min( max( q.x, max( q.y, q.z ) ), 0.0 ); }
@@ -596,7 +612,7 @@ void main() {
   float cover = 1.35 * ( 1.0 - smoothstep( 0.05, 1.0, rr ) );
   float d = smoothstep( 0.0, 1.0, ( nz.a - ( 1.0 - cover ) ) / max( cover, 0.12 ) );
   // partícula macia: some encostando no chão, na lataria (e dentro do carro) e muito perto da câmera
-  float soft = clamp( vWp.y / ( 0.1 + vSz * 0.15 ), 0.0, 1.0 ) * smoothstep( 1.2, 4.5, length( vVp ) );
+  float soft = clamp( vWp.y / ( 0.1 + vSz * 0.15 ), 0.0, 1.0 ) * smoothstep( 1.2, 4.5, length( vVp ) ) * smoothstep( 0.6, 1.5, vCd );
   for ( int k = 0; k < 4; k ++ ) {
     if ( k >= uNC ) break;
     vec2 dd = vWp.xz - uCar[ k ].xy; vec4 cb = uCarB[ k ];
@@ -609,7 +625,8 @@ void main() {
   if ( a < 0.004 ) discard;
   // relevo: esfera do bocado + gradiente do ruído
   vec2 gr = mat2( rc, -rs, rs, rc ) * ( nz.xy * 2.0 - 1.0 );
-  vec3 n = normalize( vec3( vQ * 2.0, sqrt( max( 0.0, 1.0 - rr * rr ) ) ) * 0.75 - vec3( gr * 0.8, 0.0 ) );
+  vec3 n = vec3( vQ * 2.0, sqrt( max( 0.0, 1.0 - rr * rr ) ) ) * 0.75 - vec3( gr * 0.8, 0.0 );
+  n = n * inversesqrt( max( dot( n, n ), 1e-6 ) );
   vec3 L = normalize( vL );
   float T = vB.z, ao = vB.w;
   float wrap = clamp( dot( n, L ) * 0.55 + 0.45, 0.0, 1.0 );
@@ -617,7 +634,9 @@ void main() {
   vec3 sunI = vSun * ( T * ( 0.15 + 0.85 * wrap ) + ( 1.0 - T ) * 0.18 * wrap + T * ph * 0.22 * ( 1.0 - 0.5 * d ) );
   vec3 ambI = mix( vGnd, vSky, clamp( dot( n, normalize( viewMatrix[ 1 ].xyz ) ) * 0.5 + 0.5, 0.0, 1.0 ) ) * ( 0.35 + 0.65 * ao );
   vec3 alb = mix( uAlb, uDust, vC.z ) * ( 1.0 - 0.32 * vC.w );
-  gl_FragColor = vec4( alb * ( ( sunI + ambI + vLoc ) * RECIPROCAL_PI + uEnv * ( 0.4 + 0.6 * ao ) ), a );
+  vec3 col = max( alb * ( ( sunI + ambI + vLoc ) * RECIPROCAL_PI + uEnv * ( 0.4 + 0.6 * ao ) ), 0.0 );
+  if ( any( isnan( col ) ) || any( isinf( col ) ) ) col = uEnv;   // nunca manda NaN para o bloom (vira borrão preto)
+  gl_FragColor = vec4( min( col, vec3( 8.0 ) ), clamp( a, 0.0, 1.0 ) );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -659,7 +678,7 @@ void main() {
     const i = (rear ? 2 : 0) + j, w = W[i], f = this.wheelFrame(c, i), driven = rear === !c.fwd;
     // velocidade da banda de rodagem contra o chão: girando em falso, travada (freio de mão) ou de lado
     const sp = driven ? (c.spin || 0) * (9 + Math.abs(f.vl) * 0.35) : 0, lock = rear && c.input && c.input.hb ? Math.abs(f.vl) * 0.8 : 0;
-    const slip = Math.hypot(Math.max(sp, lock), f.vt), prod = Math.min(1.2, k) * (0.3 + 0.7 * Math.min(1, slip / 9));
+    const slip = Math.hypot(Math.max(sp, lock), f.vt), prod = Math.min(2, k) * (0.3 + 0.7 * Math.min(1, slip / 9));
     w.res += prod * dt; w.sp = sp; w.dust = dust;
     w.acc += prod * dt * this.rate * 0.45;
     const om = (f.vl + sp) / f.R;                // rotação da roda (rad/s)
@@ -804,7 +823,7 @@ void main() {
     const n = this.n, X = this.x, Y = this.y, Z = this.z, SZ = this.sz;
     this.mesh.visible = n > 0; this.g.instanceCount = n; this.frame++;
     const U = this.U; U.uNC.value = Math.min(4, C.length);
-    C.slice(0, 4).forEach((c, k) => { U.uCar.value[k].set(c.x, c.y, c.ch, c.sh); U.uCarB.value[k].set(c.hl, c.hw, c.hh, 0); });
+    C.slice(0, 4).forEach((c, k) => { U.uCar.value[k].set(c.x, c.y, c.ch, c.sh); U.uCarB.value[k].set(c.hl, c.hw, c.hh, (this.dark ? 0.35 : 0) + c.tl * (this.dark ? 1.6 : 0.35)); });   // w: lanternas
     if (!n) return;
     this.light(n);
     // ordem de desenho: do mais longe para o mais perto da câmera
@@ -817,7 +836,7 @@ void main() {
     for (let j = 0; j < n; j++) {
       const i = ks[n - 1 - j] & 4095, o = j * 4;
       A[o] = X[i]; A[o + 1] = Z[i]; A[o + 2] = Y[i]; A[o + 3] = SZ[i];
-      B[o] = this.al[i]; B[o + 1] = this.rot[i]; B[o + 2] = this.tr[i]; B[o + 3] = this.ao[i];
+      B[o] = Number.isFinite(A[o] + A[o + 1] + A[o + 2] + A[o + 3]) ? this.al[i] : 0; B[o + 1] = this.rot[i]; B[o + 2] = this.tr[i]; B[o + 3] = this.ao[i];
       Cc[o] = this.seed[i]; Cc[o + 1] = this.age[i]; Cc[o + 2] = this.dust[i]; Cc[o + 3] = Math.exp(-this.age[i] / 0.7);
     }
     for (const at of this.at) { at.clearUpdateRanges(); at.addUpdateRange(0, n * 4); at.needsUpdate = true; }

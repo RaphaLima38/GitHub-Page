@@ -1,9 +1,9 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63 } from './physics.js?v=2.7.0';
+import { SPEC, SPEC_TYPER, SPEC_C63 } from './physics.js?v=2.8.0';
 
 export const CARS = [
   {
-    id: 'gt3rs', name: 'Porsche 911 GT3 RS', brand: 'Porsche', short: 'GT3 RS', year: 2023, tag: 'Feito para drift',
+    id: 'gt3rs', name: 'Porsche 911 GT3 RS', brand: 'Porsche', short: 'GT3 RS', year: 2023, tag: 'Rei das curvas',
     model: 'assets/gt3rs.glb', sound: 'gt3rs', spec: SPEC, whine: 1,
     sheet: [['Motor', '4.0 boxer 6, aspirado'], ['Potência', '525 cv a 8.500 rpm'], ['Corte de giro', '9.000 rpm'], ['Tração', 'traseira'], ['Câmbio', 'PDK, trocas em 50 ms'], ['Peso', '1.430 kg']],
     bars: { Potência: 0.95, Aderência: 0.8, Drift: 0.95, Estabilidade: 0.55 },
