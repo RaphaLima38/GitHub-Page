@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63 } from './physics.js?v=2.9.2';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR } from './physics.js?v=3.0';
 
 export const CARS = [
   {
@@ -40,6 +40,19 @@ export const CARS = [
     },
     paints: [['Prata Iridium', null, '#a7aaad'], ['Preto Obsidiana', 0x0e0f11], ['Branco Calcita', 0xe9e9e6], ['Vermelho Fogo', 0x9e0f16], ['Azul Tanzanita', 0x1b2c5a], ['Cinza Palladium', 0x5d6166]],
     credit: 'Modelo 3D "2008 Mercedes-Benz C63 AMG" de Ddiaz Design (CC BY-NC-SA 4.0), simplificado para a web e distribuído sob a mesma licença.',
+  },
+  {
+    id: 'gtr', name: 'Nissan GT-R', brand: 'Nissan', short: 'GT-R', year: 2017, tag: 'Godzilla, tração integral',
+    model: 'assets/gtr-r35.glb', sound: 'gtr', spec: SPEC_GTR, whine: 1.4,   // o câmbio no eixo traseiro (GR6) assobia
+    sheet: [['Motor', 'VR38DETT 3.8 V6 biturbo'], ['Potência', '570 cv a 6.800 rpm'], ['Corte de giro', '7.100 rpm'], ['Tração', 'integral ATTESA E-TS (até 50% na frente)'], ['Câmbio', 'dupla embreagem de 6 marchas'], ['Peso', '1.752 kg']],
+    bars: { Potência: 1, Aderência: 0.78, Drift: 0.75, Estabilidade: 0.95 },
+    look: {
+      paint: /^CarPaint$/, glass: n => n === 'Glass', brake: /^(Red_Light|Light\.001)$/, head: /^Light$/, covers: /^(LensGlass|Glass\.001)$/,
+      wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
+      exhaust: [[0.555, 0.34, 0.92], [-0.555, 0.34, 0.92]], lights: 0.7,   // escape de titânio, duas saídas de cada lado
+    },
+    paints: [['Branco Pérola', null, '#ecebe7'], ['Cinza Gun Metallic', 0x3c3f44], ['Azul Bayside', 0x1f4f9e], ['Laranja Katsura', 0xd8661c], ['Vermelho Vibrant', 0xa5121b], ['Preto Meteor', 0x0d0e10], ['Prata Ultimate', 0xb3b6ba]],
+    credit: 'Modelo 3D "Nissan GTR R35" de Ciasny (CC BY 4.0), simplificado para a web.',
   },
 ];
 export const carById = id => CARS.find(c => c.id === id) || CARS[0];

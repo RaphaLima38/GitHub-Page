@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=2.9.2';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.9.2';
-import { World, LADDER } from './render.js?v=2.9.2';
-import { Snd } from './audio.js?v=2.9.2';
-import { CARS, carById } from './cars.js?v=2.9.2';
-import { GRIP, trafficStep, coastY } from './city.js?v=2.9.2';
-import { Net } from './net.js?v=2.9.2';
-const VER = '2.9.2';
+import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.0';
+import { World, LADDER } from './render.js?v=3.0';
+import { Snd } from './audio.js?v=3.0';
+import { CARS, carById } from './cars.js?v=3.0';
+import { GRIP, trafficStep, coastY } from './city.js?v=3.0';
+import { Net } from './net.js?v=3.0';
+const VER = '3.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -409,8 +409,9 @@ function sound(cs, dt) {
 // (a patinação curtinha que o controle de tração deixa passar não marca o asfalto)
 function tireFx(c, dt, demo) {
   const sp = clamp(c.speed / 6, 0, 1), burn = c.spin > 0.4 && c.speed < 6 ? c.spin * 0.8 : 0;
-  const kr = clamp(Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + (c.fwd ? 0 : Math.max(0, c.spin - 0.15) * 1.1) + (c.input.hb && c.speed > 3 ? 0.7 : 0) + (c.lockR ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? 0 : burn);
-  const kf = clamp((c.fwd ? Math.max(0, c.spin - 0.15) * 1.1 : 0) + Math.max(0, Math.abs(c.slipF) - 0.2) * 1.5 + (c.lockF ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? burn : 0);
+  const sR = c.awd ? c.spinR : c.fwd ? 0 : c.spin, sF = c.awd ? c.spinF : c.fwd ? c.spin : 0;   // patinação de cada eixo (integral: os dois)
+  const kr = clamp(Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + Math.max(0, sR - 0.15) * 1.1 + (c.input.hb && c.speed > 3 ? 0.7 : 0) + (c.lockR ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? 0 : c.awd ? burn * sR / Math.max(c.spin, 0.01) : burn);
+  const kf = clamp(Math.max(0, sF - 0.15) * 1.1 + Math.max(0, Math.abs(c.slipF) - 0.2) * 1.5 + (c.lockF ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? burn : c.awd ? burn * sF / Math.max(c.spin, 0.01) : 0);
   marks(c, c.rearWheels(), kr, 'rw', dt, demo); marks(c, c.frontWheels(), kf, 'fw', dt, demo);
   if (state.wet && !c.offroad && c.speed > 9) {   // chuva: as rodas levantam spray de água
     const kw = clamp((c.speed - 9) / 30, 0, 1) * 0.35;
@@ -433,7 +434,7 @@ function marks(c, ws, k, key, dt, demo) {
     } else prev[j] = null;
   });
 }
-const recKey = (kind, T, c) => kind + '_' + T.id + (c.def && c.def.id !== 'gt3rs' ? '_' + c.def.id : '') + (opt.phys === 'normal' && c.s.drive === 'rwd' ? '_n' : '');   // recorde separado com pneus normais
+const recKey = (kind, T, c) => kind + '_' + T.id + (c.def && c.def.id !== 'gt3rs' ? '_' + c.def.id : '') + (opt.phys === 'normal' && c.s.drive !== 'fwd' ? '_n' : '');   // recorde separado com pneus normais
 function laps(c, dt) {
   const T = state.T, prev = c.prevSi ?? c.si; c.prevSi = c.si;
   if (prev > T.N * 0.8 && c.si < T.N * 0.2 && c.half) {
@@ -906,7 +907,7 @@ function netRemote(dt) {
   const L = (p, q) => p + (q - p) * k;
   c.x = L(a.x, b.x) + L(a.vx, b.vx) * e; c.y = L(a.y, b.y) + L(a.vy, b.vy) * e; c.h = a.h + wrapA(b.h - a.h) * k + a.r * e;
   c.vx = L(a.vx, b.vx); c.vy = L(a.vy, b.vy); c.r = L(a.r, b.r); c.delta = L(a.d, b.d); c.rpm = L(a.rpm, b.rpm); c.gear = b.g;
-  c.thr = L(a.th, b.th); c.spin = L(a.sp, b.sp); c.slipR = L(a.sr, b.sr); c.slipF = L(a.sf, b.sf); c.ax = L(a.ax, b.ax); c.ay = L(a.ay, b.ay);
+  c.thr = L(a.th, b.th); c.spin = L(a.sp, b.sp); if (c.awd) c.spinF = c.spinR = c.spin; c.slipR = L(a.sr, b.sr); c.slipF = L(a.sf, b.sf); c.ax = L(a.ax, b.ax); c.ay = L(a.ay, b.ay);
   c.input.hb = b.hb; c.input.gas = b.th; c.lockF = !!(b.lk & 1); c.lockR = !!(b.lk & 2); c.neutral = !!b.n; c.offroad = b.of; c.surface = b.su;
   c.tires.forEach((w, q) => { w.ts = b.tt[q]; });
   if (b.pop > c.pop) c.pop = b.pop; else c.pop = Math.max(0, c.pop - dt);
@@ -948,7 +949,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.9.2.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.0.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -973,6 +974,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v2.9.2');
+  console.info('PILOTAR v3.0');
   requestAnimationFrame(frame);
 })();
