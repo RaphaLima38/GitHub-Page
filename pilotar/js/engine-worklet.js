@@ -532,7 +532,7 @@ const V8_PROFILES = {
     shift: { cut: 0.03, hold: 0.13, ret: 0.1, depth: 0.6, rasp: 1.8, brap: [2, 3] },
   },  // Dodge Challenger SRT Demon: HEMI 6.2 (ordem 1-8-4-3-6-5-7-2) com escape em X (as bancadas se misturam e a 4ª ordem
   // domina, como nas gravações) e o assobio do compressor de parafuso duplo, 11,5× o giro do virabrequim (medido)
-  demon: { bank: [0, 1, 1, 0, 1, 0, 0, 1], header: [0.48, 0.5, 0.46, 0.52, 0.49, 0.47, 0.51, 0.5], runner: [0.42, 0.56, 0.5, 0.62, 0.46, 0.58, 0.52, 0.44], gapAmp: [0.8, 1, 1.2], imb: { amp: [1, 0.97, 1.03, 0.98, 1.02, 0.97, 1.03, 0.99], deg: [0, 1, -1, 0.5, -1, 1, -0.5, 1] }, pipe: [1.4, 1.46], pipeG: -0.4, pipeLp: 650, xpipe: 0, trans: [1, 1.15], helm: [[96, 0.8], [92, 0.8]], helmG: 0.4, muff: [900, 3000, 0.2], tail: [0.3, 0.32], tailG: -0.12, rad: 3, mic: [1, 0.85, 0.0004], prBase: 7, prTime: 0.00028, turb: 1.2, overrun: 0.5, noise: [1.2, [500, 1, 0.8], [1400, 0.9, 1.1], [3000, 1.1, 0.6]], rumble: 2, intake: 0.3, rpmRef: 6500, idle: [750, 2200], limit: 6500, limDrop: 4000, limRise: [6000, 2000], limH: [220, 200], nLim: 4000, nCut: { limDrop: 2200, limRise: [4200, 1500], limH: [220, 200] }, eq: [[1100, 1.2, 1]], afterfire: 0.03, popScale: 1.6, pre: 0.2, gain: 0.43, shift: { cut: 0.025, hold: 0.09, ret: 0.12, depth: 0.5, rasp: 1.3, brap: [1, 2] }, sc: { ord: 11.5, h: [1, 0.25, 0.16, 0.1, 0.07, 0.05], lvl: 0.7, rexp: 1.6, load: [0.1, 0.9], fm: 0.01, hiss: 0.5, hzk: 2, lp: 7000, jit: 0.005, jitF: 0.0043, wander: 0.25, am: 0.1, form: [[1150, 1.4, 3], [2600, 2, 3], [3900, 2, 3]], air: [2600, 0.8], airL: 0.25, refl: [0.0023, 0.45, 0.0061, 0.25] }, lo: 0.55 },
+  demon: {bank: [0, 1, 1, 0, 1, 0, 0, 1], header: [0.48, 0.5, 0.46, 0.52, 0.49, 0.47, 0.51, 0.5], runner: [0.42, 0.56, 0.5, 0.62, 0.46, 0.58, 0.52, 0.44], gapAmp: [0.8, 1, 1.2], imb: {amp: [1, 0.97, 1.03, 0.98, 1.02, 0.97, 1.03, 0.99], deg: [0, 1, -1, 0.5, -1, 1, -0.5, 1]}, pipe: [1.4, 1.46], pipeG: -0.4, pipeLp: 650, xpipe: 0, trans: [1, 1.15], helm: [[96, 0.8], [92, 0.8]], helmG: 0.4, muff: [900, 3000, 0.2], tail: [0.3, 0.32], tailG: -0.12, rad: 3, mic: [1, 0.85, 0.0004], prBase: 7, prTime: 0.00028, turb: 1.2, overrun: 0.6, noise: [1.2, [500, 1, 0.8], [1400, 0.9, 1.1], [3000, 1.1, 0.6]], rumble: 2, intake: 0.3, rpmRef: 6500, idle: [750, 2200], limit: 6500, limDrop: 4000, limRise: [6000, 2000], limH: [220, 200], nLim: 4000, nCut: {limDrop: 2200, limRise: [4200, 1500], limH: [220, 200]}, eq: [[1100, 1.2, 1]], afterfire: 0.045, popScale: 1.6, pre: 0.2, gain: 0.43, shift: {cut: 0.025, hold: 0.09, ret: 0.12, depth: 0.5, rasp: 1.3, brap: [1, 2]}, sc: {ord: 11.5, h: [1, 0.25, 0.16, 0.1, 0.07, 0.05], lvl: 0.7, rexp: 1.6, load: [0.08, 0.92], fm: 0.01, hiss: 0.5, hzk: 2, lp: 7000, jit: 0.005, jitF: 0.0043, wander: 0.25, am: 0.1, form: [[1150, 1.4, 3], [2600, 2, 3], [3900, 2, 3]], air: [2600, 0.8], airL: 0.25, refl: [0.0023, 0.45, 0.0061, 0.25]}, lo: 0.65, lim2: {g: {mode: "fuel", drop: 1800, rise: [2200, 800], h: [60, 60], cutAmp: 0.1, cutN: 0.75, pop: 0.02}, n: {mode: "soft", drop: 3000, rise: [3200, 300], h: [40, 120], k: 0.002, cutAmp: 0.15, cutN: 0.6, pop: 0.01, thr: 0.5}}},
 };
 
 class V8Processor extends AudioWorkletProcessor {
@@ -570,7 +570,7 @@ class V8Processor extends AudioWorkletProcessor {
     this.A = new Float32Array(8); this.B = new Float32Array(8); this.Cin = new Float32Array(8); this.jit = new Float32Array(8);
     this.phE = new Float32Array(8).fill(719); this.phI = new Float32Array(8).fill(719);
     this.eA = new Float32Array(8); this.eD = new Float32Array(8); this.eT = new Float32Array(8);
-    this.crank = 0; this.rpmS = 700; this.loadS = 0; this.lim = false; this.limCut = false; this.rL = 0; this.limH = 300; this.flowS = 0;
+    this.crank = 0; this.rpmS = 700; this.loadS = 0; this.lim = false; this.limCut = false; this.rL = 0; this.limH = 300; this.flowS = 0; this.q = 0; this.qAcc = 0; this.cg = 0; this.cgT = 0;
     this.shiftT = 0; this.shiftN = 1; this.blipT = 0; this.pops = []; this.popSend = 0; this.neutral = false;
     this.port.onmessage = e => {
       if (e.data.stop) { this.dead = true; return; }
@@ -604,8 +604,10 @@ class V8Processor extends AudioWorkletProcessor {
       // limitador: a injeção corta, o motor (pesado) cai algumas centenas de rpm, volta e corta de novo
       // limitador: a injeção corta, o giro cai um pouco, a injeção volta, ele sobe e corta de novo.
       // Engatado corta em 7.200; parado em ponto morto o M156 corta em ~4.000 (como no vídeo), mais devagar e mais fundo
-      const nt = this.neutral, LIM = nt ? pf.nLim : LIMIT, L = nt ? pf.nCut : pf;
+      const nt = this.neutral, LIM = nt ? pf.nLim : LIMIT, L = nt ? pf.nCut : pf, LM = pf.lim2 ? (nt ? pf.lim2.n : pf.lim2.g) : null;
       let rpm = Math.max(300, this.rpmS);
+      if (LM) rpm = this.limit2(LM, LIM, load, nt);
+      else {
       if (!this.lim && this.rpmS >= LIM - 20 && load > 0.5) { this.lim = true; this.rL = this.rpmS; this.limCut = true; this.limH = L.limH[0] + this.rand() * L.limH[1]; }
       if (this.lim) {
         if (this.rpmS < LIM - 500 || load < 0.35) this.lim = false;
@@ -615,8 +617,10 @@ class V8Processor extends AudioWorkletProcessor {
           rpm = this.rL;
         }
       }
-      const fuelCut = this.lim && this.limCut;
-      if (this.lim && nt) load *= 0.55;                                   // em ponto morto a borboleta também fecha
+      }
+      const fuelCut = !LM && this.lim && this.limCut;
+      if (this.lim && nt && !LM) load *= 0.55;                            // em ponto morto a borboleta também fecha
+      if (LM && this.lim && LM.thr) load *= 1 - LM.thr * this.q;          // limitador suave: a borboleta eletrônica fecha
       this.crank = (this.crank + rpm / 120 / fs * 720) % 720;
       const idleK = 1 - smooth(pf.idle[0], pf.idle[1], rpm);
       // frente do pulso em TEMPO (a válvula abre e o gás sai em fração de milissegundo, em qualquer giro)
@@ -631,8 +635,18 @@ class V8Processor extends AudioWorkletProcessor {
           const lo = pf.lo ?? 0.2;   // pé fora: os cilindros continuam bombeando ar (sem combustão), o pulso cai menos num motor grande
           let a = (lo + (1 - lo) * Math.pow(load, 1.3)) * (0.45 + 0.55 * rpm / pf.rpmRef) * Math.max(0.25, 1 + this.gauss() * vary) * pf.imb.amp[k] * this.gapK[k];
           if (fuelCut) a *= 0.04;
+          let cutK = false;
+          if (LM && this.lim) {   // limitador novo: decide cilindro a cilindro
+            if (LM.mode === 'seq' || LM.mode === 'soft') { this.qAcc += this.q; if (this.qAcc >= 1) { this.qAcc -= 1; cutK = true; } } else cutK = this.limCut;
+            this.cgT = cutK ? 1 : 0;
+            if (cutK) {
+              a *= LM.cutAmp;   // sem combustão o cilindro ainda bombeia ar: o pulso fica fraco e oco, não some
+              if (LM.mode === 'spark' && this.rand() < LM.bang) this.addPop(0.003 + this.rand() * 0.006, 0.2 + this.rand() * 0.5, this.rand() < 0.45 ? 'bang' : 'crack');   // a mistura queima no escape
+              else if (this.rand() < (LM.pop || 0)) this.addPop(0.004 + this.rand() * 0.006, 0.1 + this.rand() * 0.2, 'crack');
+            }
+          }
           if (load < 0.12 && this.blipT <= 0 && this.rand() < pf.afterfire * smooth(2600, 6000, rpm)) this.addPop(this.rand() * 0.004, 0.12 + this.rand() * 0.35, this.rand() < 0.15 ? 'bang' : 'crack');
-          this.A[k] = a; this.B[k] = (0.1 + 0.2 * load) * (fuelCut ? 0.5 : 1) * this.gapK[k];
+          this.A[k] = a; this.B[k] = (0.1 + 0.2 * load) * (fuelCut || cutK ? 0.5 : 1) * this.gapK[k];
           this.jit[k] = this.gauss() * (0.5 + 2.5 * idleK);
           blockIn += a; this.eA[k] = 1; this.eD[k] = 1; this.eT[k] = 1;
         }
@@ -655,6 +669,8 @@ class V8Processor extends AudioWorkletProcessor {
       // escape esquerdo e direito, cada um até a sua ponteira
       // ronco do gás: forte com o pé no fundo em giro alto; ao tirar o pé, o borbulho do ar passando pelo escape quente
       const nAmt = 0.003 + 0.9 * Math.pow(load, 1.8) * (0.35 + 0.65 * rpm / pf.rpmRef) + pf.overrun * (1 - smooth(0.05, 0.2, load)) * smooth(1800, 4500, rpm);
+      this.cg += ((LM && this.lim ? this.cgT : 0) - this.cg) * 0.015;   // cilindro sem combustão: quase não sai gás, o ronco some junto
+      const cgk = 1 - (LM ? (LM.cutN || 0) * this.cg : 0);
       let mic = 0;
       if (pf.xpipe) { const xm = pf.xpipe, a0 = b0; b0 = b0 * (1 - xm) + b1 * xm; b1 = b1 * (1 - xm) + a0 * xm; }   // tubo em X: as bancadas se misturam
       for (let sd = 0; sd < 2; sd++) {
@@ -668,11 +684,11 @@ class V8Processor extends AudioWorkletProcessor {
         C.env += (fq - C.env) * (fq > C.env ? 0.05 : 0.004);              // gás saindo: ronco turbulento junto com cada pulso
         const nz = this.rand() - 0.5;
         let nb = 0; for (let j = 0; j < C.nz.length; j++) nb += C.nz[j].run(nz) * pf.noise[j + 1][2];
-        const o = r + nb * C.env * pf.noise[0] * nAmt;
+        const o = r + nb * C.env * pf.noise[0] * nAmt * cgk;
         if (sd === 0) mic += o * pf.mic[0]; else { this.micD.push(o); mic += this.micD.tap(this.micT) * pf.mic[1]; }
       }
       this.flowS += (Math.abs(f0) + Math.abs(f1) - this.flowS) * 0.002;
-      const rum = this.rumL.run(this.rumB.run(this.rand() - 0.5)) * pf.rumble * this.flowS * (0.3 + 0.7 * load);   // grave turbulento dos tubos largos
+      const rum = this.rumL.run(this.rumB.run(this.rand() - 0.5)) * pf.rumble * this.flowS * (0.3 + 0.7 * load) * cgk;   // grave turbulento dos tubos largos
       const intake = this.inLp.run(this.inBox[0].run(inS) + this.inBox[1].run(inS) * 0.6) * pf.intake * (0.2 + 0.8 * smooth(3000, 7000, rpm)) * (0.3 + 0.7 * load);
       const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2) * 0.03 * (0.3 + rpm / pf.rpmRef) + this.block.run(blockIn) * 0.08;
       let y = mic + rum + intake + mech + popOut;
@@ -709,6 +725,25 @@ V8Processor.prototype.scStep = function (rpm, load, inS) {
   for (let j = 0; j < Q.form.length; j++) z = Q.form[j].run(z);
   Q.refl.push(z); z += Q.refl.tap(C.refl[0] * fs) * C.refl[1] + Q.refl.tap(C.refl[2] * fs) * C.refl[3];
   return Q.lp.run(z) * Q.w;
+};
+// Limitador (Demon): no carro de verdade a injeção corta em 6.500 rpm (o câmbio troca em 6.300) e, parado em ponto
+// morto, a ECU segura o motor em ~4.000. Engatado, o carro inteiro segura o giro: cada corte dura pouco e o giro mal
+// cai (o som "pica": bap-bap-bap); em ponto morto o motor está solto e o giro quica bem mais.
+// Modos: 'fuel' corta todos os cilindros e volta (liga/desliga); 'seq' corta só alguns cilindros, cada vez outros, na
+// medida do excesso (o giro fica parado no limite e o som fica rasgado); 'soft' é o 'seq' com a borboleta fechando;
+// 'spark' corta a ignição: a mistura não queimada explode no escape (estouros a cada corte, carro preparado).
+V8Processor.prototype.limit2 = function (M, LIM, load, nt) {
+  const fs = this.fs;
+  if (!this.lim && this.rpmS >= LIM - 20 && load > 0.5) { this.lim = true; this.rL = Math.min(this.rpmS, LIM + 10); this.limCut = true; this.limH = M.h[0] + this.rand() * M.h[1]; this.q = 0; this.qAcc = 0; }
+  if (!this.lim) return Math.max(300, this.rpmS);
+  if (this.rpmS < LIM - 500 || load < 0.35) { this.lim = false; this.q = 0; return Math.max(300, this.rpmS); }
+  if (M.mode === 'seq' || M.mode === 'soft') {
+    const tg = Math.max(0, Math.min(1, (this.rL - (LIM - M.h[1])) / (M.h[0] + M.h[1])));
+    this.q += (tg - this.q) * M.k;
+    this.rL += (M.rise[0] * (1 - this.q) - M.drop * this.q + (this.rand() - 0.5) * M.rise[1]) / fs;
+  } else if (this.limCut) { this.rL -= M.drop / fs; if (this.rL <= LIM - this.limH) this.limCut = false; }
+  else { this.rL += (M.rise[0] + M.rise[1] * this.rand()) / fs; if (this.rL >= LIM + 15) { this.limCut = true; this.limH = M.h[0] + this.rand() * M.h[1]; } }
+  return this.rL;
 };
 V8Processor.prototype.addPop = EngineProcessor.prototype.addPop;
 V8Processor.prototype.popBurst = EngineProcessor.prototype.popBurst;
