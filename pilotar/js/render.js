@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.5.0';
+import { rng } from './tracks.js?v=2.6.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -116,7 +116,7 @@ export class World {
     if (T.arena) this.buildArena(T); else this.buildRoad(T);
     // marcas de pneu e fumaça
     this.skids = new Skids(S, this.q === 'baixo' ? 3000 : 9000);
-    this.smoke = new Smoke(S, this.q === 'baixo' ? 900 : this.q === 'medio' ? 1800 : 2800, th.smoke);
+    this.smoke = new Smoke(S, this.q, th, this.camera, this.renderer.shadowMap.enabled && this.q === 'alto');
     // pós-processamento (brilho das luzes à noite)
     this.composer = null;
     if (th.bloom && this.q === 'alto') {
@@ -449,71 +449,306 @@ class Skids {
   }
 }
 
-// ---------------------------------------------------------------- fumaça com física (partículas)
-class Smoke {
-  constructor(scene, max, color) {
-    this.max = max; this.list = []; this.t = 0;
-    const g = this.g = new THREE.BufferGeometry();
-    this.p = new Float32Array(max * 3); this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.rot = new Float32Array(max);
-    g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aRot', new THREE.BufferAttribute(this.rot, 1).setUsage(THREE.DynamicDrawUsage));
-    const tex = canvasTex(128, 128, (x, w, h) => {
-      const r = rng(77); x.clearRect(0, 0, w, h);
-      for (let i = 0; i < 26; i++) {           // nuvem feita de vários puffs
-        const cx = 64 + (r() - 0.5) * 44, cy = 64 + (r() - 0.5) * 44, rad = 16 + r() * 26;
-        const gr = x.createRadialGradient(cx, cy, 0, cx, cy, rad); gr.addColorStop(0, 'rgba(255,255,255,.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-        x.fillStyle = gr; x.fillRect(0, 0, w, h);
+// ---------------------------------------------------------------- fumaça de pneu com física
+// Cada partícula é um bocado de fumaça com massa. Nasce pequena e densa no contato do pneu (jato que a banda de
+// rodagem joga para trás quando gira em falso, ou de lado quando o carro escorrega) ou acumula dentro da caixa de
+// roda e escapa pelas frestas: pelo lado do pneu, por trás e por baixo do carro. Depois é levada pelo ar (vento,
+// redemoinhos, a esteira atrás do carro e o ar arrastado colado à lataria), contorna a carroceria sem atravessá-la,
+// espalha rente ao chão, sobe devagar enquanto está quente e se dilui enquanto cresce.
+// Desenho: quads virados para a câmera com textura de nuvem (densidade + relevo), iluminados pelas luzes reais da
+// cena (sol, céu, postes e faróis), com a sombra do carro, autossombreamento da nuvem e brilho contra o sol.
+const SMOKE_Q = { baixo: [1100, 30], medio: [2000, 55], alto: [3200, 85] };   // [máx. partículas, partículas/s por roda]
+const CAR_FLOOR = 0.16, CAR_BELT = 0.8;                                        // assoalho e linha de cintura (início da cabine)
+let SMOKE_TEX = null;
+function smokeAtlas() {                 // 4 variações de "couve-flor" de 256 px: RGB = relevo (normal), A = densidade
+  const T = 256, S = T * 2, d = new Uint8Array(S * S * 4), r = rng(91), P = new Float32Array(4096);
+  for (let i = 0; i < P.length; i++) P[i] = r();
+  const vn = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const g = (a, b) => P[((b & 63) << 6) | (a & 63)];
+    return (g(xi, yi) * (1 - ux) + g(xi + 1, yi) * ux) * (1 - uy) + (g(xi, yi + 1) * (1 - ux) + g(xi + 1, yi + 1) * ux) * uy;
+  };
+  const fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.1, y * 2.1) * 0.25 + vn(x * 4.3, y * 4.3) * 0.15 + vn(x * 8.7, y * 8.7) * 0.1;
+  const h = new Float32Array(T * T), a = new Float32Array(T * T);
+  for (let v = 0; v < 4; v++) {
+    const bl = [], ox = (v & 1) * T, oy = (v >> 1) * T, so = v * 17.3;
+    for (let b = 0; b < 9 + v * 2; b++) {
+      const ang = r() * 6.283, dist = Math.pow(r(), 0.8) * 0.2;
+      bl.push([0.5 + Math.cos(ang) * dist, 0.5 + Math.sin(ang) * dist * 0.9, 0.1 + r() * 0.12 * (1 - dist * 2)]);
+    }
+    for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+      const u = (i + 0.5) / T, w = (j + 0.5) / T, n = fbm(u * 7 + so, w * 7 + so);
+      let hh = 0, de = 0;
+      for (const [bx, by, br] of bl) {
+        const q = ((u - bx) ** 2 + (w - by) ** 2) / (br * br);
+        if (q < 1) { const s = Math.sqrt(1 - q) * br; if (s > hh) hh = s; de += (1 - q) * (1 - q); }
       }
-    }, false);
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: tex }, color: { value: new THREE.Color(color) }, scale: { value: innerHeight * Math.min(2, devicePixelRatio || 1) * 1.6 } },
-      vertexShader: `attribute float aSize; attribute float aAlpha; attribute float aRot; varying float vA; varying float vR;
-        uniform float scale; void main(){ vA=aAlpha; vR=aRot; vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=aSize*scale/-mv.z; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: `uniform sampler2D map; uniform vec3 color; varying float vA; varying float vR;
-        void main(){ vec2 p=gl_PointCoord-.5; float c=cos(vR), s=sin(vR); p=vec2(c*p.x-s*p.y, s*p.x+c*p.y)+.5;
-          vec4 t=texture2D(map,p); float a=t.a*vA; if(a<.004) discard; gl_FragColor=vec4(color*(.82+.18*t.r),a); }`,
-      transparent: true, depthWrite: false,
-    });
-    this.mat = mat;
-    const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 3; scene.add(pts);
+      const core = 1 - Math.exp(-1.7 * de), rr = Math.hypot(u - 0.5, w - 0.5);
+      h[j * T + i] = hh + (n - 0.5) * 0.03;
+      a[j * T + i] = core * Math.min(1, Math.max(0, 0.1 + n * 0.9 + core * 0.3)) * Math.min(1, Math.max(0, (0.49 - rr) / 0.1));
+    }
+    for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+      const hx = (h[j * T + Math.min(T - 1, i + 1)] - h[j * T + Math.max(0, i - 1)]) * T * 0.5;
+      const hy = (h[Math.min(T - 1, j + 1) * T + i] - h[Math.max(0, j - 1) * T + i]) * T * 0.5;
+      const l = Math.hypot(hx, hy, 1), o = ((oy + j) * S + ox + i) * 4;
+      d[o] = (-hx / l * 0.5 + 0.5) * 255; d[o + 1] = (-hy / l * 0.5 + 0.5) * 255; d[o + 2] = 255 / l; d[o + 3] = Math.min(1, a[j * T + i]) * 255;
+    }
   }
-  emit(x, y, vx, vy, strength) {
-    if (this.list.length >= this.max) this.list.shift();
-    const a = Math.random() * 6.283;
-    this.list.push({ x, y, z: 0.25, vx: vx * 0.3 + Math.cos(a) * 1.2, vy: vy * 0.3 + Math.sin(a) * 1.2, vz: 0.5 + Math.random() * 0.4,
-      s0: 0.7 + Math.random() * 0.5, age: 0, life: 3.5 + Math.random() * 3 * strength, a0: 0.18 + 0.42 * strength, rot: a, spin: (Math.random() - 0.5) * 0.6 });
+  const tex = new THREE.DataTexture(d, S, S);
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
+  return tex;
+}
+// forma do carro para colisão e esteira (coordenadas da física: x, y no chão; z = altura)
+function smokeCar(c) {
+  const S = c.s, ch = Math.cos(c.h), sh = Math.sin(c.h), U = Math.hypot(c.vx, c.vy);
+  const ex = U > 0.5 ? c.vx / U : ch, ey = U > 0.5 ? c.vy / U : sh, cb = Math.abs(ex * ch + ey * sh), sb = Math.abs(-ex * sh + ey * ch);
+  const hl = S.hl || 2.3, hw = S.hw || 0.95, Lw = 2.5 + 0.12 * U;
+  return { x: c.x, y: c.y, ch, sh, vx: c.vx, vy: c.vy, r: c.r || 0, U, ex, ey, hl, hw, hh: S.hh || 1.3,
+    Lb: hl * cb + hw * sb, Wb: hl * sb + hw * cb, Lw, R2: (hl + 3.5 * Lw + 3) ** 2, N2: (hl + 1.5) ** 2 };
+}
+// empurra o ponto (lx, ly, z) para fora de uma caixa do carro; devolve a penetração e a normal em SM_N
+const SM_N = [0, 0, 0];
+function smokeBox(lx, ly, z, cx, hx, hy, z0, z1, r) {
+  const px = hx + r - Math.abs(lx - cx), py = hy + r - Math.abs(ly), pt = z1 + r - z, pb = z - z0 + r;
+  if (px <= 0 || py <= 0 || pt <= 0 || pb <= 0) return 0;
+  let m = px; SM_N[0] = lx > cx ? 1 : -1; SM_N[1] = 0; SM_N[2] = 0;
+  if (py < m) { m = py; SM_N[0] = 0; SM_N[1] = ly > 0 ? 1 : -1; }
+  if (pt < m) { m = pt; SM_N[0] = 0; SM_N[1] = 0; SM_N[2] = 1; }
+  if (pb < m) { m = pb; SM_N[0] = 0; SM_N[1] = 0; SM_N[2] = -1; }
+  return m;
+}
+const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+class Smoke {
+  constructor(scene, q, th, camera, shadows) {
+    const [max, rate] = SMOKE_Q[q] || SMOKE_Q.medio;
+    Object.assign(this, { max, rate, mk: 85 / rate, n: 0, t: 0, cam: camera, wheels: new WeakMap(), grid: new Map(), pool: [], cars: [] });
+    this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'vr'].map(k => (this[k] = new Float32Array(max)));
+    this.key = new Uint32Array(max);
+    const pg = new THREE.PlaneGeometry(1, 1), g = this.g = new THREE.InstancedBufferGeometry();
+    g.index = pg.index; g.setAttribute('position', pg.attributes.position); g.setAttribute('normal', pg.attributes.normal);
+    this.iA = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.iB = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iA', this.iA); g.setAttribute('iB', this.iB); g.instanceCount = 0;
+    const U = this.U = {
+      uTex: { value: SMOKE_TEX || (SMOKE_TEX = smokeAtlas()) }, uNC: { value: 0 },
+      uCar: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uCarB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+      uSun: { value: new THREE.Vector3(...th.sunDir).normalize() },
+      uScat: { value: new THREE.Color(th.sun[0]).multiplyScalar(th.sun[1] * 0.35) },
+      uAmb: { value: new THREE.Color(0xffffff).multiplyScalar(0.12 + th.env * 0.45) },
+    };
+    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(th.smoke).lerp(new THREE.Color(0xdfe1e4), 0.6), transparent: true, depthWrite: false });
+    mat.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+attribute vec4 iA; attribute vec4 iB; varying vec2 vQ; varying vec4 vB; varying vec3 vWp; varying float vSz;`)
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2] );')
+        .replace('#include <begin_vertex>', `vec3 camR = vec3( viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0] );
+vec3 camU = vec3( viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1] );
+vec3 transformed = iA.xyz + ( camR * position.x + camU * position.y ) * iA.w;
+vQ = position.xy; vB = iB; vWp = transformed; vSz = iA.w;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform sampler2D uTex; uniform vec4 uCar[4]; uniform vec4 uCarB[4]; uniform int uNC; uniform vec3 uSun; uniform vec3 uScat; uniform vec3 uAmb;
+varying vec2 vQ; varying vec4 vB; varying vec3 vWp; varying float vSz;
+float smkBox( vec3 p, vec3 b ) { vec3 q = abs( p ) - b; return length( max( q, 0.0 ) ) + min( max( q.x, max( q.y, q.z ) ), 0.0 ); }`)
+        .replace('#include <map_fragment>', `float rc = cos( vB.y ), rs = sin( vB.y );
+vec2 sq = clamp( mat2( rc, rs, -rs, rc ) * vQ + 0.5, 0.004, 0.996 );
+float sv = floor( vB.z + 0.001 ), fresh = fract( vB.z );
+vec4 tx = texture2D( uTex, ( vec2( mod( sv, 2.0 ), floor( sv * 0.5 ) ) + sq ) * 0.5 );
+// partícula macia: some suavemente encostando no chão, na lataria (e dentro do carro) e muito perto da câmera
+float soft = clamp( vWp.y / ( 0.1 + vSz * 0.15 ), 0.0, 1.0 ) * smoothstep( 1.2, 4.5, distance( vWp, cameraPosition ) );
+for ( int k = 0; k < 4; k ++ ) {
+  if ( k >= uNC ) break;
+  vec2 dd = vWp.xz - uCar[ k ].xy; vec4 cb = uCarB[ k ];
+  vec3 lp = vec3( dd.x * uCar[ k ].z + dd.y * uCar[ k ].w, vWp.y, - dd.x * uCar[ k ].w + dd.y * uCar[ k ].z );
+  float sd = min( smkBox( lp - vec3( 0.0, 0.48, 0.0 ), vec3( cb.x, 0.32, cb.y ) - 0.1 ),
+                  smkBox( lp - vec3( -0.15, ( 0.8 + cb.z ) * 0.5, 0.0 ), vec3( cb.x * 0.52, ( cb.z - 0.8 ) * 0.5, cb.y * 0.8 ) - 0.1 ) ) - 0.1;
+  soft *= smoothstep( 0.0, 0.3 + vSz * 0.05, sd );
+}
+diffuseColor.a *= tx.a * vB.x * soft;
+if ( diffuseColor.a < 0.003 ) discard;
+diffuseColor.rgb *= mix( 1.0, 0.58, fresh );`)
+        .replace('#include <normal_fragment_maps>', `vec2 nt = mat2( rc, -rs, rs, rc ) * ( tx.xy * 2.0 - 1.0 );
+normal = normalize( vec3( nt * 0.9, max( tx.z, 0.15 ) ) );`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+float ph = pow( max( dot( normalize( vWp - cameraPosition ), uSun ), 0.0 ), 6.0 );
+totalEmissiveRadiance += diffuseColor.rgb * ( uAmb * mix( 0.5, 1.0, vB.w ) + uScat * ph * ( 1.0 - 0.6 * tx.a ) * vB.w );`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directDiffuse *= vB.w; reflectedLight.indirectDiffuse *= mix( 0.55, 1.0, vB.w );`);
+    };
+    const mesh = this.mesh = new THREE.Mesh(g, mat);
+    mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.receiveShadow = !!shadows; mesh.matrixAutoUpdate = false; mesh.visible = false;
+    scene.add(mesh);
+  }
+  spawn(x, y, z, vx, vy, vz, s0, m, heat) {
+    let i = this.n;
+    if (i >= this.max) {              // cheio: troca o bocado mais velho de uma pequena amostra
+      let best = -1; i = 0;
+      for (let k = 0; k < 6; k++) { const j = (Math.random() * this.max) | 0, v = this.age[j] / this.life[j]; if (v > best) { best = v; i = j; } }
+    } else this.n++;
+    this.x[i] = x; this.y[i] = y; this.z[i] = z; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
+    this.age[i] = 0; this.life[i] = 5 + Math.random() * 6; this.s0[i] = s0; this.ent[i] = 0; this.m[i] = Math.min(0.95, m * this.mk); this.heat[i] = heat;
+    this.rot[i] = Math.random() * 6.283; this.spin[i] = (Math.random() - 0.5) * 0.9; this.gk[i] = 0.8 + Math.random() * 0.45; this.vr[i] = (Math.random() * 4) | 0;
+    this.sz[i] = s0; this.al[i] = 0;
+  }
+  kill(i) { const l = --this.n; if (i !== l) for (const a of this.arrs) a[i] = a[l]; }
+  // roda i: 0/1 = dianteira esq./dir., 2/3 = traseira esq./dir. (x à frente, y à esquerda)
+  wheelFrame(c, i) {
+    const S = c.s, sg = i & 1 ? -1 : 1, ch = Math.cos(c.h), sh = Math.sin(c.h), rear = i > 1;
+    const lx = rear ? -S.b - 0.05 : S.a, ly = sg * (rear ? 0.8 : 0.82), dx = lx * ch - ly * sh, dy = lx * sh + ly * ch;
+    const pvx = c.vx - (c.r || 0) * dy, pvy = c.vy + (c.r || 0) * dx;
+    return { sg, ch, sh, lx, ly, pvx, pvy, vl: pvx * ch + pvy * sh, vt: -pvx * sh + pvy * ch, R: S.wheelR || 0.34 };
+  }
+  // solta um bocado em coordenadas do carro; velocidade = parte da velocidade da roda + (rvx, rvy) nos eixos do carro
+  puff(c, f, lx, ly, z, rvx, rvy, vz, carry, s0, m, heat) {
+    this.spawn(c.x + lx * f.ch - ly * f.sh, c.y + lx * f.sh + ly * f.ch, z,
+      f.pvx * carry + rvx * f.ch - rvy * f.sh, f.pvy * carry + rvx * f.sh + rvy * f.ch, vz, s0, m, heat);
+  }
+  // pneu escorregando (k = intensidade): parte sai direto do contato, parte vai para a caixa de roda
+  tire(c, j, rear, k, dt) {
+    let W = this.wheels.get(c);
+    if (!W) this.wheels.set(c, W = [0, 1, 2, 3].map(() => ({ res: 0, acc: 0, racc: 0, sp: 0 })));
+    const i = (rear ? 2 : 0) + j, w = W[i], f = this.wheelFrame(c, i), driven = rear === !c.fwd;
+    // velocidade da banda de rodagem contra o asfalto: girando em falso, travada (freio de mão) ou de lado
+    const sp = driven ? (c.spin || 0) * (9 + Math.abs(f.vl) * 0.35) : 0, lock = rear && c.input && c.input.hb ? Math.abs(f.vl) * 0.8 : 0;
+    const slip = Math.hypot(Math.max(sp, lock), f.vt), prod = Math.min(1.2, k) * (0.3 + 0.7 * Math.min(1, slip / 9));
+    w.res += prod * dt; w.sp = sp;
+    w.acc += prod * dt * this.rate * 0.45;
+    for (; w.acc >= 1; w.acc--) {
+      const u = Math.random();
+      // no contato a borracha anda a (-sp) em relação ao chão: o jato sai para trás; de lado, vai junto com o pneu
+      const jx = sp > lock ? -sp * (0.2 + 0.25 * u) : f.vl * 0.35, jy = f.vt * 0.45 + (Math.random() - 0.5) * 0.8;
+      this.puff(c, f, f.lx - f.R * (0.35 + 0.3 * Math.random()), f.ly + (Math.random() - 0.5) * 0.26, 0.05 + 0.1 * Math.random(),
+        jx, jy, 0.3 + 0.6 * Math.random(), 0, 0.26 + 0.18 * Math.random(), 0.8, 1);
+    }
+  }
+  // a caixa de roda vai soltando o que acumulou (continua soltando um pouco depois que o pneu para de patinar)
+  arch(c, w, i, dt) {
+    if (w.res < 1e-3) { w.res = 0; return; }
+    const out = w.res * (1 - Math.exp(-dt / 0.18)); w.res -= out; w.racc += out * this.rate * 0.6;
+    if (w.racc < 1) return;
+    const f = this.wheelFrame(c, i), R = f.R, sg = f.sg;
+    for (; w.racc >= 1; w.racc--) {
+      const u = Math.random(), v = Math.random(), p = Math.random();
+      if (p < 0.42) {            // fresta entre o pneu e o para-lama: sai de lado, por cima e por trás do pneu
+        const a = Math.PI * (0.1 + 0.85 * u);
+        this.puff(c, f, f.lx - R * 1.05 * Math.cos(a), f.ly + sg * (0.19 + 0.06 * v), R + R * 0.85 * Math.sin(a),
+          -0.3 - 0.06 * w.sp * Math.sin(a), sg * (0.5 + 1.5 * v), 0.15 + 0.4 * u, 0.8, 0.22 + 0.16 * v, 0.6, 0.8);
+      } else if (p < 0.75) {     // por trás do pneu, rente ao chão (escapa por baixo do para-choque)
+        this.puff(c, f, f.lx - R * (0.9 + 0.35 * u), f.ly + (v - 0.5) * 0.3, 0.06 + 0.1 * u,
+          -(0.6 + 0.12 * w.sp) * (0.6 + 0.6 * v), (v - 0.5) * 0.6, 0.15 + 0.3 * u, 0.7, 0.28 + 0.18 * v, 0.7, 0.9);
+      } else {                   // pelo lado de dentro, para baixo do carro
+        this.puff(c, f, f.lx + (u - 0.6) * R, f.ly - sg * (0.3 + 0.1 * v), 0.05 + 0.06 * u,
+          -(0.4 + 0.08 * w.sp) * u, -sg * (0.3 + 0.6 * v), 0.05, 0.75, 0.28 + 0.15 * v, 0.55, 0.7);
+      }
+    }
   }
   update(dt, cars, wind) {
-    this.t += dt; const t = this.t;
-    for (const p of this.list) {
-      p.age += dt;
-      // vento + turbulência (campo de rotação) + arrasto
-      const ang = Math.sin(p.x * 0.07 + t * 0.35) * 2.1 + Math.cos(p.y * 0.06 - t * 0.27) * 2.1;
-      const tx = Math.cos(ang) * 0.9, ty = Math.sin(ang) * 0.9;
-      p.vx += ((wind[0] + tx) - p.vx) * dt * 0.9; p.vy += ((wind[1] + ty) - p.vy) * dt * 0.9;
-      // esteira dos carros: a fumaça é puxada e espalhada quando o carro passa
-      for (const c of cars) {
-        const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
-        if (d < 5.5) { const k = (1 - d / 5.5) * dt; p.vx += (c.vx * 1.2 + dx / (d + 0.3) * 4) * k; p.vy += (c.vy * 1.2 + dy / (d + 0.3) * 4) * k; }
+    if (!(dt > 0)) return;
+    dt = Math.min(dt, 0.05); const t = (this.t += dt);
+    for (const c of cars) { const W = this.wheels.get(c); if (W) for (let i = 0; i < 4; i++) this.arch(c, W[i], i, dt); }
+    const C = this.cars = cars.map(smokeCar);
+    const X = this.x, Y = this.y, Z = this.z, VX = this.vx, VY = this.vy, VZ = this.vz, A = this.age, wx0 = wind[0], wy0 = wind[1];
+    for (let i = 0; i < this.n; i++) {
+      const age = (A[i] += dt), x = X[i], y = Y[i], z = Z[i];
+      const sz = this.s0[i] + this.gk[i] * (1.35 * Math.sqrt(age) + 0.22 * age) + this.ent[i];
+      // ar neste ponto: vento (mais fraco rente ao chão) + redemoinhos que crescem com o tamanho do bocado
+      const gz = Math.min(1, 0.35 + z * 0.6), ta = (0.3 + 0.09 * Math.min(sz, 6)) * gz;
+      const p1 = 0.33 * x + 0.4 * t, q1 = 0.29 * y - 0.31 * t, p2 = 0.87 * x - 0.66 * t + 1.3 + z * 0.4, q2 = 0.79 * y + 0.57 * t + 0.7;
+      let ax = wx0 * (0.45 + 0.55 * gz) + ta * (Math.sin(p1) * Math.cos(q1) + 0.6 * Math.sin(p2) * Math.cos(q2));
+      let ay = wy0 * (0.45 + 0.55 * gz) - ta * (Math.cos(p1) * Math.sin(q1) + 0.6 * Math.cos(p2) * Math.sin(q2));
+      let az = 0.22 * ta * Math.sin(0.5 * x + 0.8 * t + 0.3 * y) * Math.cos(0.45 * y - 0.5 * t);
+      for (const c of C) {
+        const dx = x - c.x, dy = y - c.y; if (dx * dx + dy * dy > c.R2) continue;
+        const lx = dx * c.ch + dy * c.sh, ly = -dx * c.sh + dy * c.ch;
+        const ox = Math.max(0, Math.abs(lx) - c.hl), oy = Math.max(0, Math.abs(ly) - c.hw), oz = Math.max(0, z - c.hh), dOut = Math.sqrt(ox * ox + oy * oy + oz * oz);
+        if (dOut < 1) {          // ar colado à lataria anda junto com o carro (embaixo, entre assoalho e chão, metade)
+          const under = z < CAR_FLOOR && ox === 0 && oy === 0, f = (1 - dOut) * (under ? 0.5 : 0.8);
+          ax += (c.vx - c.r * dy - ax) * f; ay += (c.vy + c.r * dx - ay) * f;
+          if (under) {           // o que fica preso embaixo escapa pelas bordas
+            const l = Math.hypot(lx, ly * 2) + 0.1;
+            ax += (lx * c.ch - ly * c.sh) / l * 0.9; ay += (lx * c.sh + ly * c.ch) / l * 0.9;
+          }
+        }
+        if (c.U > 2) {           // esteira: atrás do carro (no sentido do movimento) o ar é puxado junto, sobe e gira
+          const al = dx * c.ex + dy * c.ey, pp = -dx * c.ey + dy * c.ex, s = -al - c.Lb;
+          if (s > 0) {
+            const wd = c.Wb + 0.2 * s, f = Math.exp(-s / c.Lw - (pp / wd) ** 2 - z * 0.45), sw = 0.14 * c.U * f, ph = s * 0.8 - t * 2.7, inw = -pp / wd * 0.12 * c.U * f;
+            ax += c.vx * 0.42 * f - c.ey * inw + sw * Math.sin(ph + pp * 1.9);
+            ay += c.vy * 0.42 * f + c.ex * inw + sw * Math.cos(ph * 0.8 + z * 1.6);
+            az += Math.min(1.5, 0.05 * c.U * f) + 0.5 * sw * Math.sin(ph * 1.3 + pp);
+          }
+        }
       }
-      p.x += p.vx * dt; p.y += p.vy * dt;
-      p.vz += (0.35 - p.vz) * dt * 0.6; p.z = Math.min(6, p.z + p.vz * dt);
-      p.rot += p.spin * dt;
+      // o bocado segue o ar com atraso (o jato recém-saído do pneu perde a força rápido); cisalhamento o faz crescer
+      const kd = 1 - Math.exp(-dt * (1.5 + 4.5 * Math.exp(-age * 2.5))), rvx = ax - VX[i], rvy = ay - VY[i];
+      this.ent[i] += 0.035 * Math.sqrt(rvx * rvx + rvy * rvy) * dt;
+      VX[i] += rvx * kd; VY[i] += rvy * kd;
+      const hz = (this.heat[i] *= Math.exp(-dt / 1.4));
+      VZ[i] += (az + 0.1 + 0.75 * hz - VZ[i]) * kd;
+      let nx = x + VX[i] * dt, ny = y + VY[i] * dt, nz = z + VZ[i] * dt, floorZ = 0.04 + Math.min(0.5, sz * 0.12);
+      // carroceria: não atravessa; embaixo do carro fica presa entre o assoalho e o chão
+      const r = Math.min(0.32, 0.06 + sz * 0.05);
+      for (const c of C) {
+        const dx = nx - c.x, dy = ny - c.y; if (dx * dx + dy * dy > c.N2) continue;
+        let lx = dx * c.ch + dy * c.sh, ly = -dx * c.sh + dy * c.ch;
+        if (Math.abs(lx) < c.hl && Math.abs(ly) < c.hw && nz < CAR_FLOOR) {
+          floorZ = 0.03; if (nz > CAR_FLOOR - 0.03) { nz = CAR_FLOOR - 0.03; if (VZ[i] > 0) VZ[i] = 0; }
+          continue;
+        }
+        for (let b = 0; b < 2; b++) {
+          const m = b ? smokeBox(lx, ly, nz, -0.15, c.hl * 0.52, c.hw * 0.8, CAR_BELT - 0.05, c.hh, r) : smokeBox(lx, ly, nz, 0, c.hl, c.hw, CAR_FLOOR, CAR_BELT, r);
+          if (!m) continue;
+          lx += SM_N[0] * m; ly += SM_N[1] * m; nz += SM_N[2] * m;
+          const wnx = SM_N[0] * c.ch - SM_N[1] * c.sh, wny = SM_N[0] * c.sh + SM_N[1] * c.ch;
+          const vn = (VX[i] - c.vx + c.r * dy) * wnx + (VY[i] - c.vy - c.r * dx) * wny + VZ[i] * SM_N[2];
+          if (vn < 0) { VX[i] -= wnx * vn; VY[i] -= wny * vn; VZ[i] -= SM_N[2] * vn; }
+        }
+        nx = c.x + lx * c.ch - ly * c.sh; ny = c.y + lx * c.sh + ly * c.ch;
+      }
+      if (nz < floorZ) {         // no chão: espalha para os lados em vez de entrar
+        nz = floorZ;
+        if (VZ[i] < 0) { const hv = Math.hypot(VX[i], VY[i]) + 1e-3, sp = -VZ[i] * 0.4; VX[i] += VX[i] / hv * sp; VY[i] += VY[i] / hv * sp; VZ[i] = 0; }
+      }
+      X[i] = nx; Y[i] = ny; Z[i] = Math.min(12, nz);
+      this.rot[i] += this.spin[i] * dt; this.spin[i] *= Math.exp(-dt * 0.3);
+      const mm = (this.m[i] *= Math.exp(-dt / 10)), kA = (this.s0[i] + 0.35) / (sz + 0.35);
+      const al = Math.min(0.92, mm * kA * kA * Math.min(1, age * 14) * (1 - smooth01(0.65, 1, age / this.life[i])));
+      this.sz[i] = sz; this.al[i] = al;
+      if (age > this.life[i] || (age > 0.8 && al < 0.0025)) { this.kill(i); i--; }
     }
-    while (this.list.length && this.list[0].age > this.list[0].life) this.list.shift();
-    const n = this.list.length;
-    for (let i = 0; i < this.max; i++) {
-      if (i < n) {
-        const p = this.list[i], k = p.age / p.life;
-        this.p[i * 3] = p.x; this.p[i * 3 + 1] = p.z; this.p[i * 3 + 2] = p.y;
-        this.size[i] = p.s0 + 2.6 * Math.sqrt(p.age) + p.age * 0.35;
-        this.alpha[i] = p.a0 * Math.pow(1 - k, 1.5) * Math.min(1, p.age * 7);
-        this.rot[i] = p.rot;
-      } else this.alpha[i] = 0;
+    this.draw(C);
+  }
+  draw(C) {
+    const n = this.n, X = this.x, Y = this.y, Z = this.z, SZ = this.sz, AL = this.al;
+    this.mesh.visible = n > 0; this.g.instanceCount = n;
+    const U = this.U; U.uNC.value = Math.min(4, C.length);
+    C.slice(0, 4).forEach((c, k) => { U.uCar.value[k].set(c.x, c.y, c.ch, c.sh); U.uCarB.value[k].set(c.hl, c.hw, c.hh, 0); });
+    if (!n) return;
+    // autossombreamento: quanto mais fumaça acima (para onde está o sol), mais escuro embaixo
+    const G = this.grid, CS = 1.6; G.clear(); let pc = 0;
+    const bin = z => (z < 0.7 ? 0 : z < 1.8 ? 1 : 2), cellOf = i => Math.floor(X[i] / CS) * 100003 + Math.floor(Y[i] / CS);
+    for (let i = 0; i < n; i++) {
+      const k = cellOf(i); let cell = G.get(k);
+      if (!cell) { cell = this.pool[pc] || (this.pool[pc] = new Float32Array(3)); cell[0] = cell[1] = cell[2] = 0; pc++; G.set(k, cell); }
+      cell[bin(Z[i])] += AL[i] * SZ[i] * SZ[i] * 0.6;
     }
-    const a = this.g.attributes; a.position.needsUpdate = a.aSize.needsUpdate = a.aAlpha.needsUpdate = a.aRot.needsUpdate = true;
-    this.g.setDrawRange(0, n);
+    // ordem de desenho: do mais longe para o mais perto da câmera
+    const cp = this.cam.position, K = this.key;
+    for (let i = 0; i < n; i++) {
+      const dx = X[i] - cp.x, dy = Z[i] - cp.y, dz = Y[i] - cp.z;
+      K[i] = Math.min(1048575, (Math.sqrt(dx * dx + dy * dy + dz * dz) * 600) | 0) * 4096 + i;
+    }
+    const ks = K.subarray(0, n).sort(), a = this.iA.array, b = this.iB.array;
+    for (let j = 0; j < n; j++) {
+      const i = ks[n - 1 - j] & 4095, cell = G.get(cellOf(i)), bz = bin(Z[i]);
+      let od = cell[bz] * 0.5; for (let q = bz + 1; q < 3; q++) od += cell[q];
+      const o = j * 4;
+      a[o] = X[i]; a[o + 1] = Z[i]; a[o + 2] = Y[i]; a[o + 3] = SZ[i];
+      b[o] = AL[i]; b[o + 1] = this.rot[i]; b[o + 2] = this.vr[i] + Math.min(0.98, Math.exp(-this.age[i] / 0.7)); b[o + 3] = Math.max(0.32, Math.exp(-od * 0.3 / (CS * CS)));
+    }
+    for (const at of [this.iA, this.iB]) { at.clearUpdateRanges(); at.addUpdateRange(0, n * 4); at.needsUpdate = true; }
   }
 }
