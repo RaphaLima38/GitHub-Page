@@ -1,3 +1,4 @@
+import { buildCity } from './city.js?v=2.9.0';
 // Pistas: cada uma é uma linha central (fechada) com largura de pista, área de escape e muro.
 // O pátio é uma arena livre com muros e cones. Tudo em metros; x para a direita, y para baixo.
 
@@ -120,12 +121,13 @@ function contribuicoes(data) {
 
 export const TRACKS = [
   { id: 'serra', build: serra }, { id: 'porto', build: porto }, { id: 'patio', build: patio }, { id: 'contribuicoes', build: contribuicoes },
+  { id: 'cidade', build: (data, ex = {}) => buildCity({ theme: 'c' + (ex.hour || 'dia'), traffic: ex.traffic !== false }) },
 ];
-export function buildTrack(id, data) { return TRACKS.find(t => t.id === id).build(data); }
+export function buildTrack(id, data, ex) { return TRACKS.find(t => t.id === id).build(data, ex); }
 
 // largada: atrás da linha (índice 0), lado a lado
 export function spawnPoints(T) {
-  if (T.arena) return T.spawn;
+  if (T.arena || T.city) return T.spawn;
   const out = [];
   for (const [back, side] of [[10, -2.2], [17, 2.2]]) {
     const i = (T.N - back) % T.N, h = Math.atan2(T.TY[i], T.TX[i]);
@@ -136,7 +138,7 @@ export function spawnPoints(T) {
 
 // verificação: trechos diferentes da pista não podem se encostar
 export function validate(T) {
-  if (T.arena) return [];
+  if (T.arena || T.city) return [];
   const bad = [], need = 2 * T.wallD + 1.5, stride = 3;
   for (let i = 0; i < T.N; i += stride) for (let j = i + stride; j < T.N; j += stride) {
     const along = Math.min(Math.abs(T.S[i] - T.S[j]), T.L - Math.abs(T.S[i] - T.S[j]));

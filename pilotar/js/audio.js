@@ -1,7 +1,7 @@
 // Som do jogo: motor por síntese física (AudioWorklet), pneus, vento, rolagem, cascalho,
 // batidas e ambiente (eco do túnel/cidade). Tudo gerado em tempo real, sem arquivos de áudio.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const REVERB = { tunel: [2.6, 0.32], noite: [1.2, 0.14], tarde: [0.6, 0.06], dia: [0.5, 0.05] };
+const REVERB = { tunel: [2.6, 0.32], noite: [1.2, 0.14], tarde: [0.6, 0.06], dia: [0.5, 0.05], cdia: [0.9, 0.08], ctarde: [0.9, 0.08], cnoite: [1.3, 0.13] };
 // trilha: arquivos opcionais em assets/music (se faltar algum, o jogo segue sem aquela faixa)
 const MUSIC = { menu: 'assets/music/garagem.mp3', drift: 'assets/music/drift.mp3', volta: 'assets/music/volta.mp3' };
 const MUSIC_ALT = { volta: 'drift', drift: 'volta' };
@@ -26,8 +26,13 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.8.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.9.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
+    // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
+    const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
+    this.rainG = ctx.createGain(); this.rainG.gain.value = 0; nr.connect(rb); rb.connect(rl); rl.connect(this.rainG); this.rainG.connect(this.dry);
+    const nh = this.noiseSrc(), hl = this.filter('lowpass', 260, 0.6), hb = this.filter('peaking', 110, 1.2); hb.gain.value = 6;
+    this.humG = ctx.createGain(); this.humG.gain.value = 0; nh.connect(hl); hl.connect(hb); hb.connect(this.humG); this.humG.connect(this.bus);
     this.ready = true;
     this.setCars(this.carDefs);
     if (this.musicKey) { const k = this.musicKey; this.musicKey = null; this.music(k); }
@@ -108,7 +113,8 @@ export const Snd = {
     // eco do muro mais próximo (reflexão curta)
     ch.refl = ctx.createDelay(0.12); ch.reflFb = ctx.createGain(); ch.reflFb.gain.value = 0.22; ch.reflG = ctx.createGain(); ch.reflG.gain.value = 0;
     pan.connect(ch.refl); ch.refl.connect(ch.reflFb); ch.reflFb.connect(ch.refl); ch.refl.connect(ch.reflG); ch.reflG.connect(this.bus);
-    ch.att = ctx.createGain(); pan.disconnect(); pan.connect(ch.att); ch.att.connect(this.bus); ch.att.connect(ch.refl);
+    // distância: volume e agudos caem com os metros (o ar abafa o som de longe)
+    ch.att = ctx.createGain(); ch.dl = this.filter('lowpass', 20000, 0.5); pan.disconnect(); pan.connect(ch.dl); ch.dl.connect(ch.att); ch.att.connect(this.bus); ch.att.connect(ch.refl);
     ch.sqPeak = 0; ch.lastChirp = 0; ch.down = 0;
     return ch;
   },
@@ -122,19 +128,31 @@ export const Snd = {
   update(cars, two, dt, view) {
     if (!this.ready) return;
     const ctx = this.ctx, t = ctx.currentTime, E = this.vol.engine, F = this.vol.fx; this.t += dt;
+    this.rainG.gain.setTargetAtTime(view && view.rain ? 0.07 * F : 0, t, 0.6);
+    this.humG.gain.setTargetAtTime(view && view.city ? 0.05 * F : 0, t, 0.8);
     this.chans.forEach((ch, k) => {
       const c = cars[k];
       if (!c) { ch.eg.gain.setTargetAtTime(0, t, 0.08); [ch.sqG, ch.scrubG, ch.rollG, ch.windG, ch.gravG, ch.whineG, ch.reflG].forEach(g => g.gain.setTargetAtTime(0, t, 0.08)); return; }
-      // posição na tela: lado e distância da câmera
-      let pn = two ? (k ? 0.5 : -0.5) : 0, att = 1;
-      if (view && view.halfW) { const dx = (c.x - view.x) / view.halfW, dy = (c.y - view.y) / view.halfW; pn = clamp(dx * 0.75, -0.85, 0.85); att = 1 / (1 + (dx * dx + dy * dy) * 0.35); }
+      // posição: lado na tela (esquerda/direita), distância em metros e Doppler de quem passa perto
+      let pn = two ? (k ? 0.5 : -0.5) : 0, att = 1, lpf = 20000, dop = 1;
+      if (view && view.halfW) {
+        const dx = c.x - view.x, dy = c.y - view.y, d = Math.hypot(dx, dy);
+        if (two) { const ux = dx / view.halfW, uy = dy / view.halfW; pn = clamp(ux * 0.75, -0.85, 0.85); att = 1 / (1 + (ux * ux + uy * uy) * 0.35); }
+        else {
+          pn = clamp(dx / (view.halfW * 1.15), -0.9, 0.9);
+          att = clamp((700 - d) / 200, 0, 1) / (1 + Math.max(0, d - 25) / 25);
+          lpf = clamp(20000 * Math.exp(-Math.max(0, d - 20) / 110), 700, 20000);
+          if (d > 2) { const vr = ((c.vx || 0) - (view.vx || 0)) * dx / d + ((c.vy || 0) - (view.vy || 0)) * dy / d; dop = clamp(343 / (343 + vr), 0.8, 1.25); }
+        }
+      }
       if (ch.pan.pan) ch.pan.pan.setTargetAtTime(pn, t, 0.06);
-      ch.att.gain.setTargetAtTime(att, t, 0.08);
+      ch.att.gain.setTargetAtTime(att, t, 0.08); ch.dl.frequency.setTargetAtTime(lpf, t, 0.1);
+      const rain = view && view.rain;
       const spd = c.speed, load = clamp(c.thr * (c.gear === -1 ? 0.7 : 1) + c.spin * 0.15, 0, 1);
       // motor
       ch.eg.gain.setTargetAtTime((two ? 0.75 : 1) * E, t, 0.1);
       if (ch.engine) {
-        ch.engine.parameters.get('rpm').setTargetAtTime(c.rpm, t, 0.012);
+        ch.engine.parameters.get('rpm').setTargetAtTime(c.rpm * dop, t, 0.012);
         ch.engine.parameters.get('load').setTargetAtTime(load, t, 0.02);
         if (!!c.neutral !== !!ch.neutral) { ch.neutral = !!c.neutral; ch.engine.port.postMessage({ neutral: ch.neutral }); }   // V8: corte de ponto morto
         if (c.gear > ch.gear && c.gear > 1 && c.thr > 0.3) ch.engine.port.postMessage({ shift: 1 });
@@ -142,14 +160,14 @@ export const Snd = {
         ch.down = c.downshift || 0;
         if (c.pop > 0 && this.t > ch.popT) { ch.popT = this.t + 0.09 + Math.random() * 0.12; ch.engine.port.postMessage({ pop: Math.min(1, c.pop * 2.2) }); }
       } else if (ch.osc) {
-        const f = c.rpm / 20; ch.osc[0].frequency.setTargetAtTime(f, t, 0.02); ch.osc[1].frequency.setTargetAtTime(f * 0.5, t, 0.02);
+        const f = c.rpm * dop / 20; ch.osc[0].frequency.setTargetAtTime(f, t, 0.02); ch.osc[1].frequency.setTargetAtTime(f * 0.5, t, 0.02);
         ch.lp.frequency.setTargetAtTime(500 + load * 2500, t, 0.03); ch.eg.gain.setTargetAtTime(0.08 + load * 0.1, t, 0.05);
       }
       ch.gear = c.gear;
       // pneus
       const slipR = Math.max(0, Math.abs(c.slipR) - 0.1), slipF = Math.max(0, Math.abs(c.slipF) - 0.13);
       const hb = c.input.hb && spd > 3;
-      const squeal = clamp(slipR * 1.5 + slipF * 1.1 + c.spin * 0.45 + (hb ? 0.35 : 0), 0, 1) * clamp(spd / 9, 0, 1) * (c.surface < 1 ? 0.25 : 1);
+      const squeal = clamp(slipR * 1.5 + slipF * 1.1 + c.spin * 0.45 + (hb ? 0.35 : 0), 0, 1) * clamp(spd / 9, 0, 1) * (c.offroad ? 0.25 : 1) * (rain ? 0.6 : 1);
       const surf = this.theme === 'tarde' ? 0.78 : this.theme === 'tunel' ? 1.08 : 1;   // concreto do pátio chia mais grave
       const wob = Math.sin(this.t * 7.1 + k) * 0.5 + Math.sin(this.t * 13.7 + k * 2) * 0.3;
       if (ch.tire) {
@@ -161,15 +179,16 @@ export const Snd = {
       ch.sqPeak = Math.max(squeal, ch.sqPeak - dt * 0.9);
       if (ch.sqPeak > 0.45 && squeal < 0.12 && this.t - ch.lastChirp > 0.5 && spd > 6) { ch.lastChirp = this.t; ch.sqPeak = 0; this.chirp(ch, surf); }
       // câmbio: assobio proporcional à rotação, mais forte em carga
-      const wf = c.rpm / 60 * 23; ch.whine[0].frequency.setTargetAtTime(wf, t, 0.03); ch.whine[1].frequency.setTargetAtTime(wf * 2.02, t, 0.03);
+      const wf = c.rpm * dop / 60 * 23; ch.whine[0].frequency.setTargetAtTime(wf, t, 0.03); ch.whine[1].frequency.setTargetAtTime(wf * 2.02, t, 0.03);
       ch.whineG.gain.setTargetAtTime(c.gear > 0 ? clamp(spd / 45, 0, 1) * (0.006 + load * 0.016) * (ch.whineK ?? 1) * F : 0, t, 0.08);
       // eco do muro: quanto mais perto, mais forte e mais curto
       const wd = c.wallDist == null ? 99 : c.wallDist;
       ch.refl.delayTime.setTargetAtTime(clamp(2 * wd / 343, 0.004, 0.11), t, 0.05);
-      ch.reflG.gain.setTargetAtTime(clamp(1 - wd / 9, 0, 1) * (this.theme === 'tunel' ? 0.5 : this.theme === 'noite' ? 0.38 : 0.25), t, 0.08);
+      ch.reflG.gain.setTargetAtTime(clamp(1 - wd / 9, 0, 1) * (this.theme === 'tunel' ? 0.5 : this.theme === 'noite' || this.theme === 'cnoite' ? 0.38 : 0.25), t, 0.08);
       ch.sqG.gain.setTargetAtTime((ch.tire ? 0.9 : squeal * squeal * 0.4) * F, t, 0.04);
       ch.scrubG.gain.setTargetAtTime((clamp(Math.abs(c.beta) * spd / 25, 0, 1) * 0.1 + (hb ? 0.06 : 0)) * F, t, 0.05);
-      ch.rollG.gain.setTargetAtTime(clamp(spd / 55, 0, 1) * 0.22 * F, t, 0.1);
+      ch.rollG.gain.setTargetAtTime(clamp(spd / 55, 0, 1) * (rain ? 0.4 : 0.22) * F, t, 0.1);   // na chuva: chiado da água no pneu
+      ch.roll.frequency.setTargetAtTime(rain ? 1100 : 240, t, 0.3);
       ch.windG.gain.setTargetAtTime(Math.pow(clamp(spd / 70, 0, 1), 2) * 0.12 * F, t, 0.15);
       ch.gravG.gain.setTargetAtTime(c.offroad && spd > 2 ? clamp(spd / 20, 0, 1) * 0.25 * (0.6 + Math.random() * 0.8) * F : 0, t, 0.03);
     });

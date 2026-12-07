@@ -7,15 +7,57 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.8.0';
+import { rng } from './tracks.js?v=2.9.0';
+import { buildCity } from './city3d.js?v=2.9.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
   dia:   { sky: 0xb9c8d6, fog: [0xb9c8d6, 260, 620], ground: [86, 112, 58], groundAmp: 26, road: [62, 63, 66], sun: [0xfff1dc, 3.2], hemi: [0xdfeaff, 0x5a6a3a, 1.1], sunDir: [-0.5, 1, -0.35], smoke: 0xeeeeee, env: 0.55, wall: 'rail', bloom: 0, exposure: 1.0 },
   tarde: { sky: 0xd9b48a, fog: [0xd9b48a, 240, 600], ground: [118, 112, 104], groundAmp: 18, road: [118, 112, 104], sun: [0xffc58a, 3.6], hemi: [0xffe6c8, 0x6b5a48, 0.9], sunDir: [-0.9, 0.55, -0.25], smoke: 0xf2ede6, env: 0.5, wall: 'concrete', bloom: 0, exposure: 1.0 },
   noite: { sky: 0x0b0d14, fog: [0x0b0d14, 140, 420], ground: [30, 31, 35], groundAmp: 10, road: [40, 41, 44], sun: [0x8fa2ff, 0.5], hemi: [0x40507a, 0x0d0d10, 0.5], sunDir: [0.4, 1, 0.3], smoke: 0xa9adb6, env: 0.3, wall: 'concrete', bloom: 0.4, exposure: 1.0, lamps: 0xffa64d },
+  // cidade: mesmo céu do horário escolhido, chão gramado
+  cdia: { sky: 0xaec4d8, fog: [0xaec4d8, 300, 760], ground: [84, 110, 56], groundAmp: 24, road: [58, 59, 62], sun: [0xfff1dc, 3.2], hemi: [0xdfeaff, 0x5a6a3a, 1.1], sunDir: [-0.5, 1, -0.35], smoke: 0xeeeeee, env: 0.6, bloom: 0, exposure: 1.0, grass: true },
+  ctarde: { sky: 0xe0a978, fog: [0xd9a57c, 280, 720], ground: [100, 102, 56], groundAmp: 22, road: [68, 65, 63], sun: [0xffb574, 3.4], hemi: [0xffe0c0, 0x5f5a3c, 0.85], sunDir: [-0.9, 0.42, -0.3], smoke: 0xf2ede6, env: 0.5, bloom: 0, exposure: 1.0, grass: true },
+  cnoite: { sky: 0x0a0d16, fog: [0x0a0d16, 180, 520], ground: [26, 32, 24], groundAmp: 10, road: [38, 39, 42], sun: [0x8fa2ff, 0.45], hemi: [0x3c4a70, 0x0c0d0c, 0.5], sunDir: [0.4, 1, 0.3], smoke: 0xa9adb6, env: 0.3, bloom: 0.4, exposure: 1.0, lamps: 0xffa64d, grass: true },
   tunel: { sky: 0x0d0b09, fog: [0x0d0b09, 160, 460], ground: [34, 29, 24], groundAmp: 12, road: [44, 40, 36], sun: [0xffd9a0, 0.6], hemi: [0x806040, 0x100c08, 0.55], sunDir: [0.3, 1, 0.2], smoke: 0xc9c0b2, env: 0.3, wall: 'concrete', bloom: 0.35, exposure: 1.0, lamps: 0xffb347 },
 };
+
+// clima: nublado, chuva (pista molhada, menos aderência, gotas caindo) e neblina, por cima do tema do horário
+const WEATHER = {
+  nublado: { sun: 0.32, hemi: 1.05, grey: 0.55, fog: 0.85, fogNear: 0 },
+  chuva: { sun: 0.16, hemi: 0.85, grey: 0.75, fog: 0.5, fogNear: 0, wet: true, rain: 1, dark: 0.72 },
+  neblina: { sun: 0.45, hemi: 1, grey: 0.85, fog: 0.32, fogNear: 30 },
+};
+export function weatherTheme(base, w) {
+  const W = WEATHER[w]; if (!W) return base;
+  const th = { ...base }, grey = new THREE.Color(base.lamps ? 0x14171d : 0x9aa2aa);
+  const mix = c => new THREE.Color(c).lerp(grey, W.grey).multiplyScalar(W.dark || 1).getHex();
+  th.sky = mix(base.sky); th.fog = [mix(base.fog[0]), W.fogNear || base.fog[1] * W.fog, base.fog[2] * W.fog];
+  th.sun = [new THREE.Color(base.sun[0]).lerp(new THREE.Color(0xdde3ea), 0.5).getHex(), base.sun[1] * W.sun];
+  th.hemi = [new THREE.Color(base.hemi[0]).lerp(grey, 0.3).getHex(), base.hemi[1], base.hemi[2] * W.hemi];
+  th.wet = !!W.wet; th.rain = W.rain || 0; th.env = base.env * (W.wet ? 1.1 : 0.9);
+  return th;
+}
+// gotas de chuva: riscos que caem numa caixa em volta da câmera (presas ao mundo, não à tela)
+class Rain {
+  constructor(scene, n) {
+    this.n = n; this.p = new Float32Array(n * 6); this.d = new Float32Array(n * 4); const r = rng(77);
+    for (let i = 0; i < n; i++) this.d.set([r() * 200, r() * 200, r() * 34, 19 + r() * 9], i * 4);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage));
+    this.g = g; this.mesh = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xc4d0dc, transparent: true, opacity: 0.36, depthWrite: false }));
+    this.mesh.frustumCulled = false; scene.add(this.mesh);
+  }
+  update(dt, cx, cy, h) {
+    const P = this.p, D = this.d, wx = 2.6, wz = 1.3, BW = Math.max(90, h * 1.7), BD = Math.max(70, h * 1.2);
+    for (let i = 0; i < this.n; i++) {
+      const o = i * 4, k = i * 6, v = D[o + 3];
+      D[o] += wx * dt; D[o + 1] += wz * dt; D[o + 2] -= v * dt; if (D[o + 2] < 0) D[o + 2] += 34;
+      const X = cx + (((D[o] - cx) % BW) + BW) % BW - BW / 2, Z = cy + (((D[o + 1] - cy) % BD) + BD) % BD - BD / 2, Y = D[o + 2];
+      P[k] = X; P[k + 1] = Y; P[k + 2] = Z; P[k + 3] = X + wx * 0.04; P[k + 4] = Y - v * 0.04; P[k + 5] = Z + wz * 0.04;
+    }
+    this.g.attributes.position.needsUpdate = true;
+  }
+}
 
 function canvasTex(w, h, draw, repeat = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -89,9 +131,9 @@ export class World {
 
   // ------------------------------------------------------------ pista
   build(T) {
-    const th = this.theme = THEMES[T.theme]; const S = this.scene;
+    const th = this.theme = weatherTheme(THEMES[T.theme], T.weather); const S = this.scene;
     while (S.children.length) S.remove(S.children[0]);
-    this.T = T; this.cars = []; this.dynamic = [];
+    this.T = T; this.cars = []; this.dynamic = []; this.lampPos = null; this.lampLights = null; this.cityFx = null;
     S.background = new THREE.Color(th.sky); S.fog = new THREE.Fog(th.fog[0], th.fog[1], th.fog[2]);
     S.environment = this.envTex; S.environmentIntensity = th.env;
     this.renderer.toneMappingExposure = th.exposure;
@@ -105,15 +147,17 @@ export class World {
     const b = T.bounds, W = b.maxX - b.minX, H = b.maxY - b.minY, cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
     // chão
     const gTex = canvasTex(512, 512, (x, w, h) => {
-      noiseFill(x, w, h, th.ground, th.groundAmp, 3);
-      if (T.theme === 'dia') { const r = rng(5); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${40 + r() * 40},${70 + r() * 50},${20 + r() * 20},.5)`; x.fillRect(r() * w, r() * h, 2 + r() * 6, 1 + r() * 3); } }
+      noiseFill(x, w, h, th.wet ? th.ground.map(v => v * 0.78) : th.ground, th.groundAmp, 3);
+      if (T.theme === 'dia' || th.grass) { const r = rng(5); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${40 + r() * 40},${70 + r() * 50},${20 + r() * 20},.5)`; x.fillRect(r() * w, r() * h, 2 + r() * 6, 1 + r() * 3); } }
       if (T.theme === 'tarde') { x.strokeStyle = 'rgba(0,0,0,.18)'; x.lineWidth = 2; for (let k = 0; k <= w; k += 128) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k, h); x.moveTo(0, k); x.lineTo(w, k); x.stroke(); } }
     });
     const tile = T.theme === 'tarde' ? 8 : 24;
     gTex.repeat.set((W + 400) / tile, (H + 400) / tile);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 400, H + 400), new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.95 }));
     ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0, cy); ground.receiveShadow = true; S.add(ground);
-    if (T.arena) this.buildArena(T); else this.buildRoad(T);
+    if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill });
+    else if (T.arena) this.buildArena(T); else this.buildRoad(T);
+    this.rain = th.rain ? new Rain(S, this.q === 'alto' ? 3200 : this.q === 'medio' ? 2000 : 1000) : null;
     // marcas de pneu e fumaça
     this.skids = new Skids(S, this.q === 'baixo' ? 3000 : 9000);
     this.smoke = new Smoke(S, this.q, th, this.camera);
@@ -156,7 +200,7 @@ export class World {
       if (T.id !== 'contribuicoes') { x.fillStyle = 'rgba(235,225,180,.7)'; x.fillRect(w * 0.494, 0, w * 0.012, h * 0.45); }
     });
     tTex.repeat.set(1, 1);
-    const road = new THREE.Mesh(this.ribbon(T, -T.halfW, T.halfW, 0.02, 0.02, { vScale: 12 }), new THREE.MeshStandardMaterial({ map: tTex, roughness: 0.82, metalness: 0, side: THREE.DoubleSide }));
+    const road = new THREE.Mesh(this.ribbon(T, -T.halfW, T.halfW, 0.02, 0.02, { vScale: 12 }), new THREE.MeshStandardMaterial({ map: tTex, roughness: th.wet ? 0.3 : 0.82, metalness: th.wet ? 0.08 : 0, color: th.wet ? 0x8f949a : 0xffffff, side: THREE.DoubleSide }));
     road.receiveShadow = true; S.add(road);
     if (T.offGrip < 1) {   // área de escape (terra/brita)
       const eTex = canvasTex(128, 256, (x, w, h) => noiseFill(x, w, h, T.theme === 'dia' ? [120, 102, 74] : [70, 66, 60], 40, 4));
@@ -374,8 +418,12 @@ export class World {
     // sol e sombra acompanham a câmera
     this.sun.target.position.set(cm.x, 0, cm.y); this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 120);
     const s = Math.max(45, cm.h * 0.75); Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s }); this.sun.shadow.camera.updateProjectionMatrix();
+    if (this.cityFx) this.cityFx.update(dt);
+    if (this.rain) this.rain.update(dt, cm.x, cm.y, cm.h);
     // luzes dos postes mais próximas
-    if (this.lampLights && this.lampLights.length) {
+    this.lampT = (this.lampT || 0) - dt;
+    if (this.lampLights && this.lampLights.length && this.lampT <= 0) {
+      this.lampT = 0.15;
       const near = this.lampPos.map(p => [p, (p[0] - cm.x) ** 2 + (p[1] - cm.y) ** 2]).sort((a, b) => a[1] - b[1]);
       this.lampLights.forEach((L, i) => { const p = near[i] && near[i][0]; if (p) { L.position.set(p[0], 5, p[1]); L.intensity = 55; } });
     }
