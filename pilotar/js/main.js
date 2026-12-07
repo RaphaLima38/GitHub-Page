@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.0';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.0';
-import { World, LADDER } from './render.js?v=3.0';
-import { Snd } from './audio.js?v=3.0';
-import { CARS, carById } from './cars.js?v=3.0';
-import { GRIP, trafficStep, coastY } from './city.js?v=3.0';
-import { Net } from './net.js?v=3.0';
-const VER = '3.0';
+import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.1';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.1';
+import { World, LADDER } from './render.js?v=3.1';
+import { Snd } from './audio.js?v=3.1';
+import { CARS, carById } from './cars.js?v=3.1';
+import { GRIP, trafficStep, coastY } from './city.js?v=3.1';
+import { Net } from './net.js?v=3.1';
+const VER = '3.1';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -19,7 +19,7 @@ const opt = { track: store.get('track', 'serra'), mode: store.get('mode', 'drift
 const ASSIST = { forte: 0.85, media: 0.6, desligada: 0.15 };
 // assistências (por tipo de pneu: no modo drift o padrão é sem controle de tração), pneus na largada e desgaste
 const aidOf = phys => store.get('aid_' + phys, phys === 'drift' ? 'drift' : 'esporte');
-opt.aid = aidOf(opt.phys); opt.tt = store.get('tt', 'ideal'); opt.wear = store.get('wear', false);
+opt.aid = aidOf(opt.phys); opt.tt = store.get('tt', 'ideal'); opt.wear = store.get('wear', false); opt.box = store.get('box', 'auto');
 // cidade e clima; online: modo da partida
 Object.assign(opt, { hour: store.get('hour', 'dia'), traffic: store.get('traffic', true), weather: store.get('weather', 'limpo'), omode: store.get('omode', 'livre') });
 const curCfg = () => ({ track: opt.track, omode: opt.omode, hour: opt.hour, weather: opt.weather, traffic: opt.traffic });
@@ -36,8 +36,8 @@ async function loadData() {
 // ---------------------------------------------------------------- entrada: teclado, controle e toque
 const keys = {};
 const KEYS = [
-  { gas: ['KeyW'], brake: ['KeyS'], left: ['KeyA'], right: ['KeyD'], hb: ['Space'] },
-  { gas: ['ArrowUp'], brake: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], hb: ['ShiftRight'] },
+  { gas: ['KeyW'], brake: ['KeyS'], left: ['KeyA'], right: ['KeyD'], hb: ['Space'], up: ['KeyE'], dn: ['KeyQ'] },
+  { gas: ['ArrowUp'], brake: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], hb: ['ShiftRight'], up: ['Period'], dn: ['Comma'] },
 ];
 const GAME_CODES = new Set(KEYS.flatMap(k => Object.values(k).flat()));
 addEventListener('keydown', e => {
@@ -49,11 +49,12 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') toggleSound();
   if (e.code === 'KeyF') { perf.show = !perf.show; $('fps').classList.toggle('hidden', !perf.show); }
   if (e.code === 'KeyT' && (state.phase === 'race' || state.phase === 'count')) cycleAid();
+  if (e.code === 'KeyG' && (state.phase === 'race' || state.phase === 'count')) { setBox(opt.box === 'manual' ? 'auto' : 'manual'); msg(`CÂMBIO ${opt.box === 'manual' ? 'MANUAL' : 'AUTOMÁTICO'}`, 1.2); }
   if (e.code === 'KeyR' && (state.phase === 'race' || state.phase === 'paused')) start();
 });
 addEventListener('keyup', e => { keys[e.code] = 0; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = 0; if (state.phase === 'race') togglePause(true); });
-const touch = { steer: 0, gas: 0, brake: 0, hb: 0, l: 0, r: 0, wheel: 0, tilt: 0 };
+const touch = { steer: 0, gas: 0, brake: 0, hb: 0, up: 0, dn: 0, l: 0, r: 0, wheel: 0, tilt: 0 };
 opt.touch = store.get('touch', 'botoes'); opt.autoGas = store.get('autoGas', false);
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let tiltZero = 0, tiltRaw = 0, tiltOn = false;
@@ -76,14 +77,18 @@ function setTouchMode(m) {
   document.querySelectorAll('[data-touch]').forEach(b => b.classList.toggle('sel', b.dataset.touch === m));
   if (m === 'inclinar') enableTilt();
 }
+const shPrev = [{}, {}];
 function readInput(p, n) {
   const k = KEYS[p], dz = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
+  let up = 0, dn = 0;
   const on = list => list.some(c => keys[c]) ? 1 : 0;
   let inp = { gas: on(k.gas), brake: on(k.brake), steer: on(k.right) - on(k.left), hb: on(k.hb) };
   if (n === 1) {   // 1 jogador: setas também controlam
     const k2 = KEYS[1];
     inp = { gas: Math.max(inp.gas, on(k2.gas)), brake: Math.max(inp.brake, on(k2.brake)), steer: clamp(inp.steer + on(k2.right) - on(k2.left), -1, 1), hb: Math.max(inp.hb, on(k2.hb)) };
+    up = on(k2.up); dn = on(k2.dn);
   }
+  up = up || on(k.up); dn = dn || on(k.dn);
   const pad = pads()[n === 1 ? 0 : p];
   if (pad) {
     const sx = dz(pad.axes[0] || 0), bt = i => (pad.buttons[i] ? pad.buttons[i].value : 0);
@@ -91,12 +96,15 @@ function readInput(p, n) {
     if (bt(14) || bt(15)) inp.steer = bt(15) - bt(14);
     inp.gas = Math.max(inp.gas, bt(7)); inp.brake = Math.max(inp.brake, bt(6));
     inp.hb = Math.max(inp.hb, bt(0), bt(2), bt(5));
+    up = up || bt(3) > 0.5; dn = dn || bt(1) > 0.5;   // Y sobe, B reduz
   }
   if (p === 0 && MOBILE && !pad) {
     const st = opt.touch === 'deslizar' ? touch.steer : opt.touch === 'volante' ? touch.wheel : opt.touch === 'inclinar' ? tiltSteer() : touch.r - touch.l;
     inp.steer = st || inp.steer;
     inp.gas = Math.max(inp.gas, touch.gas, opt.autoGas && !touch.brake ? 1 : 0); inp.brake = Math.max(inp.brake, touch.brake); inp.hb = Math.max(inp.hb, touch.hb);
+    up = up || touch.up; dn = dn || touch.dn;
   }
+  const P = shPrev[p]; inp.up = up && !P.up; inp.dn = dn && !P.dn; P.up = up; P.dn = dn;
   return inp;
 }
 const pads = () => navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected) : [];
@@ -198,7 +206,7 @@ function start(fromNet) {
   if (on) paints[1] = paintOf(rdef, Math.min(state.peer.paint || 0, rdef.paints.length - 1));
   Snd.setCars(defs); Snd.music(mode === 'tempo' ? 'volta' : 'drift');
   state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], withTires(d.spec, opt.phys)); c.def = d; c.assist = ASSIST[opt.assist];
-    c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.warm(opt.tt === 'ideal'); return c; });
+    c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.manual = opt.box === 'manual'; c.warm(opt.tt === 'ideal'); return c; });
   state.views = state.cars.map((c, i) => world.addCar(c, c.def, paints[i]));
   state.scores = state.cars.map(() => new DriftScore());
   state.cars.forEach(c => { c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; c.lap = 0; c.half = false; c.lapStart = 0; c.best = null; c.laps = []; c.done = false; c.prevS = 0; c.stuck = 0; c.rw = [null, null]; c.wrong = 0; });
@@ -310,6 +318,7 @@ function collide(c, sc) {
   const n = nearest(T, c.x, c.y, c.si, 12); c.si = n.i; c.wallDist = T.wallD - n.d;
   const off = n.d > T.halfW + 0.3;
   c.surface = (off ? T.offGrip : 1) * (state.wet ? 0.8 : 1); c.offroad = off && T.offGrip < 1 ? 1 : 0;
+  c.kerb = T.kerbAt && T.kerbAt[n.i] && n.d > T.halfW - 0.5 && n.d < T.halfW + 1.1 ? 1 : 0;   // em cima da zebra (a câmera treme)
 }
 // onlyA (online): cada aparelho resolve só o próprio carro; o outro lado faz o espelho
 function carCar(a, b, onlyA) {
@@ -355,7 +364,13 @@ function update(dt) {
     if (state.count > 3.5 + 0.4) { state.phase = 'race'; state.lastN = 0; Snd.beep(880, 0.35); msg('VAI!', 0.9, true); $('lights').style.display = 'none'; }
   } else if (state.phase === 'race') state.raceT += dt;
   const on = state.online, nl = on ? 1 : cs.length, rem = on && !state.rem.gone;
-  for (let i = 0; i < nl; i++) cs[i].input = state.ovl ? NOIN : readInput(i, nl);
+  for (let i = 0; i < nl; i++) {
+    const inp = cs[i].input = state.ovl ? NOIN : readInput(i, nl);
+    if (inp.up || inp.dn) {   // trocar no automático passa para o manual
+      if (!cs[i].manual) { setBox('manual'); msg('CÂMBIO MANUAL · G volta ao automático', 1.6); }
+      cs[i].req = inp.up ? 1 : -1;
+    }
+  }
   if (on) netRemote(dt);
   acc += dt;
   while (acc >= STEP) {
@@ -487,6 +502,8 @@ function results(first) {
 
 // ---------------------------------------------------------------- HUD e minimapa
 function hud() {
+  const sfx = $('speedFx'), c0 = state.cars && state.cars[0];   // vinheta leve em alta velocidade
+  sfx.style.opacity = state.phase === 'menu' || state.two || !c0 ? 0 : (clamp((c0.speed - 46) / 30, 0, 1) * 0.75).toFixed(2);
   if (state.phase === 'menu') return;
   const cs = state.cars;
   $('timer').textContent = state.limit ? fmt(Math.max(0, state.limit - state.raceT)) : fmt(state.raceT);
@@ -497,9 +514,13 @@ function hud() {
   cs.slice(0, state.online ? 1 : cs.length).forEach((c, i) => {
     const sc = state.scores[i], k = i + 1;
     $('spd' + k).textContent = Math.round(c.speed * 3.6);
-    $('gear' + k).textContent = c.gear === -1 ? 'R' : c.speed < 0.3 && !c.thr ? 'N' : c.gear;
-    $('rpm' + k).style.width = `${clamp((c.rpm - 900) / (c.s.rpmHi - 800), 0, 1) * 100}%`;
-    $('rpm' + k).classList.toggle('red', c.rpm > c.s.rpmHi - 600);
+    const ge = $('gear' + k), rb = $('rpm' + k);
+    ge.textContent = c.gear === -1 ? 'R' : c.speed < 0.3 && !c.thr && !c.manual ? 'N' : c.gear;
+    ge.classList.toggle('man', !!c.manual); ge.classList.toggle('deny', c.deny > 0);
+    rb.style.width = `${clamp((c.rpm - 900) / (c.s.rpmHi - 800), 0, 1) * 100}%`;
+    rb.classList.toggle('red', c.rpm > c.s.rpmHi - 600); rb.classList.toggle('shift', c.gear > 0 && c.rpm > c.s.rpmHi - 280);
+    const ps = $('psi' + k);
+    if (c.s.turbo) { const v = (c.boost || 0) * 14.504; ps.textContent = `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(v > -1 && v < 10 ? 1 : 0)} psi`; ps.classList.toggle('on', v > 2); } else ps.textContent = '';
     $('score' + k).textContent = Math.round(sc.total).toLocaleString('pt-BR') + ' pts';
     $('lap' + k).textContent = state.laps ? `Volta ${Math.min(c.lap + 1, state.laps)}/${state.laps}` : state.T.city ? state.T.district(c.x, c.y) + (state.knocked ? ` · cones ${state.knocked}` : '') : state.T.arena ? `Cones ${state.knocked}` : `Volta ${c.lap + 1}` + (c.best != null ? ` · melhor ${fmt(c.best)}` : '');
     const box = $('combo' + k);
@@ -585,7 +606,7 @@ function makeCones(T) {
 }
 function demoStart() {
   const T = state.T = makeTrack(opt.mode === 'online' && Net.live && !Net.host && state.netCfg ? state.netCfg : curCfg()); world.build(T); Snd.setTheme(T.theme); perf.warm = 4;
-  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], withTires(d.spec, opt.phys)); c.def = d; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i;
+  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], withTires(d.spec, opt.phys)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i;
   state.cars = [c]; state.views = [world.addCar(c, d, paintOf(d))]; state.scores = [new DriftScore()];
   makeCones(T);
   drawMinimap(true);
@@ -789,6 +810,12 @@ function setAid(id) {
   if (state.cars) state.cars.forEach(c => { c.aid = AIDS[id]; });
   document.querySelectorAll('[data-aid]').forEach(b => b.classList.toggle('sel', b.dataset.aid === id));
 }
+function setBox(m) {
+  opt.box = m; store.set('box', m);
+  if (state.cars) state.cars.forEach((c, i) => { if (!state.online || i === 0) c.manual = m === 'manual'; });
+  document.body.classList.toggle('man', m === 'manual');
+  document.querySelectorAll('[data-box]').forEach(b => b.classList.toggle('sel', b.dataset.box === m));
+}
 function cycleAid() {
   setAid(AID_ORDER[(AID_ORDER.indexOf(opt.aid) + 1) % AID_ORDER.length]);
   msg(`ASSISTÊNCIA: ${AIDS[opt.aid].name.toUpperCase()}`, 1.2);
@@ -822,6 +849,7 @@ function syncModes() {
   document.querySelectorAll('[data-aid]').forEach(b => b.classList.toggle('sel', b.dataset.aid === opt.aid));
   document.querySelectorAll('[data-tt]').forEach(b => b.classList.toggle('sel', b.dataset.tt === opt.tt));
   document.querySelectorAll('[data-wear]').forEach(b => b.classList.toggle('sel', (b.dataset.wear === '1') === opt.wear));
+  document.querySelectorAll('[data-box]').forEach(b => b.classList.toggle('sel', b.dataset.box === opt.box)); document.body.classList.toggle('man', opt.box === 'manual');
   $('playCar').textContent = carById(opt.car).name;
 }
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { opt.mode = b.dataset.mode; store.set('mode', opt.mode); syncModes(); });
@@ -921,6 +949,7 @@ document.querySelectorAll('[data-phys]').forEach(b => b.onclick = () => { opt.ph
 document.querySelectorAll('[data-aid]').forEach(b => b.onclick = () => setAid(b.dataset.aid));
 document.querySelectorAll('[data-tt]').forEach(b => b.onclick = () => { opt.tt = b.dataset.tt; store.set('tt', opt.tt); syncModes(); });
 document.querySelectorAll('[data-wear]').forEach(b => b.onclick = () => { opt.wear = b.dataset.wear === '1'; store.set('wear', opt.wear); syncModes(); });
+document.querySelectorAll('[data-box]').forEach(b => b.onclick = () => setBox(b.dataset.box));
 ['aid1', 'aid2'].forEach(id => { $(id).onclick = e => { e.stopPropagation(); cycleAid(); }; });
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
 $('scrTitle').onclick = pressStart;
@@ -949,7 +978,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.0.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.1.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -974,6 +1003,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v3.0');
+  console.info('PILOTAR v3.1');
   requestAnimationFrame(frame);
 })();

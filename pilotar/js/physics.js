@@ -8,6 +8,9 @@
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const G = 9.81, AMB = 28;                              // gravidade, temperatura do ar/asfalto (°C)
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const PA = 1.013, PSI = 14.504, RPM = 60 / (2 * Math.PI);   // pressão atmosférica (bar), psi por bar, rad/s -> rpm
+// tabela [x, y] com interpolação linear (curva de torque)
+const tab = (t, x) => { if (x <= t[0][0]) return t[0][1]; for (let i = 1; i < t.length; i++) if (x <= t[i][0]) { const a = t[i - 1], b = t[i]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return t[t.length - 1][1]; };
 
 // Modos de assistência (como o seletor de modos de um carro de verdade):
 // tc = patinação permitida (null = controle de tração desligado), tcLat = quanto ele protege a aderência lateral,
@@ -36,44 +39,56 @@ export const SPEC = {
   m: 1450, iz: 2250, a: 1.46, b: 1.0, h: 0.45,        // massa, inércia, CG→eixos, altura do CG
   mu: 1.47, muRear: 1.04,                             // aderência (semi-slick; traseira larga)
   bF: 9, bR: 10.5, c: 1.62, cR: 1.45,                  // curva do pneu: pico ~9-10°, cai para ~70% em 45° (traseira ~85%)
-  power: 205000, fLow: 14500,                         // potência e força máxima nas rodas
-  drag: 0.46, roll: 14,
+  // 4.0 boxer aspirado: 525 cv a 8.500 rpm, 465 Nm a 6.300 rpm (curva a plena carga no virabrequim)
+  eng: { tq: [[1000, 270], [2000, 330], [3000, 365], [4000, 395], [5000, 425], [6300, 465], [7000, 462], [8000, 445], [8500, 434], [9000, 405]], I: 0.16, fric: [20, 9], eff: 0.9, launch: 4500 },
+  // PDK de 7 marchas com as relações de fábrica, diferencial 4,19; pneu traseiro 335/30 R21 (raio 0,367 m)
+  box: { type: 'dct', r: [3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84], fd: 4.19, rev: 3.42, t: 0.08, fill: 0.85 }, R: 0.367,
+  drag: 0.58, roll: 3,                               // ½·ρ·Cd·A (asa enorme, Cd·A ≈ 0,97 m²): máxima ~296 km/h
   dfF: 0.5, dfR: 0.85,                                // pressão aerodinâmica (N por (m/s)²): ~860 kg a 285 km/h
+  susp: [2.3, 0.65, 0.9, 0.7],                        // suspensão: frequência (Hz), amortecimento, rolagem e arfagem (°/g)
   tw: 1.6, ltdF: 0.47, ls: 0.12, lsd: 0.8,            // bitola, parte da transferência lateral na frente, sensib. à carga, bloqueio do diferencial
   brk: 1.6, bb: 0.67,                                 // freio (g) e distribuição na frente
-  drift: { m: 1430, a: 1.30, b: 1.15, h: 0.46, mu: 1.18, bF: 8.5, fLow: 11200, drag: 0.42, dfF: 0, dfR: 0, ls: 0, brk: 1.15, bb: 0.66 },
+  drift: { m: 1430, a: 1.30, b: 1.15, h: 0.46, mu: 1.18, bF: 8.5, drag: 0.5, dfF: 0, dfR: 0, ls: 0, brk: 1.15, bb: 0.66 },
   steerMax: 0.62, steerRate: 5.5, steerBack: 8,
-  gears: [13.5, 21, 29, 37, 46, 58],                  // velocidade (m/s) no corte de giro de cada marcha
-  hl: 2.28, hw: 0.97, hh: 1.3,                             // meia-caixa de colisão
-  drive: 'rwd', rpmLo: 1800, rpmHi: 9000, idle: 950,  // tração e faixa de giro (rpmLo = giro parado em 1ª)
-  down: 4300, shiftT: 0, wheelR: 0.34,                // giro de redução, corte de força na troca (PDK = 0)
+  hl: 2.28, hw: 0.97, hh: 1.3,                        // meia-caixa de colisão
+  drive: 'rwd', rpmHi: 9000, idle: 950, wheelR: 0.34, // tração, corte de giro, marcha lenta, raio da roda (visual)
 };
 // Civic Type R (FL5): 2.0 turbo, tração dianteira, câmbio manual, ~62% do peso na frente
 export const SPEC_TYPER = {
   m: 1430, iz: 2350, a: 1.04, b: 1.70, h: 0.5,
   mu: 1.22, muRear: 1.04, bF: 9, bR: 10, c: 1.55, cR: 1.45,
-  power: 140000, fLow: 8800, drag: 0.40, roll: 14,
+  // K20C1 2.0 turbo: 329 cv a 6.500 rpm, 420 Nm de 2.600 a 4.000 rpm (com o turbo cheio, 25,2 psi)
+  eng: { tq: [[1000, 190], [1500, 250], [2000, 340], [2600, 420], [4000, 420], [5000, 395], [6000, 362], [6500, 341], [7000, 305]], I: 0.13, fric: [15, 7], eff: 0.92, launch: 3500 },
+  turbo: { psi: 25.2, spool: [1400, 2600], up: 0.42, down: 1.4, taper: 0.12 },
+  // manual de 6 marchas (relações de fábrica), diferencial 3,842; pneu 265/30 R19 (raio 0,321 m)
+  box: { type: 'mt', r: [3.625, 2.115, 1.529, 1.125, 0.911, 0.734], fd: 3.842, rev: 3.757, t: 0.36 }, R: 0.321,
+  drag: 0.43, roll: 3,                               // Cd·A ≈ 0,71 m²: máxima ~275 km/h
   dfF: 0.1, dfR: 0.12,                                // aerofólio pequeno: pouca pressão
+  susp: [2.0, 0.62, 1.4, 1.0],
   tw: 1.61, ltdF: 0.5, ls: 0.12, lsd: 0.65,           // diferencial helicoidal; traseira firme ajuda a girar
   brk: 1.4, bb: 0.78,
   steerMax: 0.6, steerRate: 5.5, steerBack: 8,
-  gears: [14, 24, 33, 42, 51, 60], hl: 2.29, hw: 0.95, hh: 1.42,
-  drive: 'fwd', rpmLo: 1500, rpmHi: 7000, idle: 850, down: 3600, shiftT: 0.22, wheelR: 0.33,
+  hl: 2.29, hw: 0.95, hh: 1.42,
+  drive: 'fwd', rpmHi: 7000, idle: 850, wheelR: 0.33,
 };
 
 // Mercedes C63 AMG (W204): 6.2 V8 aspirado, tração traseira, pesado e com torque de sobra
 export const SPEC_C63 = {
   m: 1730, iz: 2950, a: 1.30, b: 1.46, h: 0.53,
   mu: 1.12, muRear: 1.0, bF: 8, bR: 9.5, c: 1.6, cR: 1.45,
-  power: 188000, fLow: 12800, drag: 0.45, roll: 16,
+  // M156 6.2 V8 aspirado: 457 cv a 6.800 rpm, 600 Nm a 5.000 rpm; motor grande e pesado (gira mais devagar)
+  eng: { tq: [[1000, 330], [2000, 420], [3000, 480], [4000, 545], [5000, 600], [6000, 575], [6800, 472], [7200, 430]], I: 0.3, fric: [30, 12], eff: 0.88, launch: 3000 },
+  // AMG SPEEDSHIFT MCT de 7 marchas (embreagem úmida no lugar do conversor), diferencial 3,06; pneu 255/35 R18
+  box: { type: 'mct', r: [4.38, 2.86, 1.92, 1.37, 1.0, 0.82, 0.73], fd: 3.06, rev: 3.42, t: 0.12, fill: 0.5 }, R: 0.318,
+  drag: 0.42, roll: 3, vLim: 250 / 3.6,              // Cd·A ≈ 0,70 m²; limitada eletronicamente a 250 km/h
   dfF: 0.02, dfR: 0.03,                               // sedã: praticamente sem pressão aerodinâmica
+  susp: [1.5, 0.55, 2.4, 1.6],
   tw: 1.55, ltdF: 0.58, ls: 0.12, lsd: 0.4,           // V8 pesado na frente (sai de frente); diferencial quase aberto: a roda de dentro patina
   brk: 1.35, bb: 0.78,
   drift: { mu: 1.1, h: 0.52, ls: 0, dfF: 0, dfR: 0, brk: 1.15, bb: 0.66 },
   steerMax: 0.6, steerRate: 5.2, steerBack: 8,
-  gears: [17, 26, 36, 46, 56, 65, 75], hl: 2.3, hw: 0.95, hh: 1.44,
-  drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 720, down: 3300, shiftT: 0.18, wheelR: 0.34,
-  rpmK: 6, shiftCurve: true,                          // na troca o giro desce em curva suave enquanto a marcha entra                                            // motor grande e pesado: o giro responde mais devagar
+  hl: 2.3, hw: 0.95, hh: 1.44,
+  drive: 'rwd', rpmHi: 7200, idle: 720, wheelR: 0.34,
   nLim: 3900,                                         // em ponto morto (parado na largada) a injeção segura em ~4.000 rpm
 };
 // Nissan GT-R (R35): V6 3.8 biturbo (VR38DETT), câmbio de dupla embreagem atrás (transeixo) e tração integral
@@ -83,8 +98,14 @@ export const SPEC_C63 = {
 export const SPEC_GTR = {
   m: 1750, iz: 3050, a: 1.29, b: 1.49, h: 0.5,
   mu: 1.26, muRear: 1.08, bF: 8.5, bR: 10.5, c: 1.6, cR: 1.45,   // traseira mais larga (285 x 255): estável
-  power: 262000, fLow: 20500, drag: 0.43, roll: 15,
+  // VR38DETT 3.8 V6 biturbo: 570 cv a 6.800 rpm, 637 Nm de 3.300 a 5.800 rpm (turbos cheios, ~14,5 psi)
+  eng: { tq: [[1000, 300], [2000, 440], [2800, 590], [3300, 637], [5800, 637], [6400, 615], [6800, 588], [7100, 548]], I: 0.25, fric: [25, 10], eff: 0.86, launch: 3900 },
+  turbo: { psi: 14.5, spool: [1800, 3300], up: 0.32, down: 1.6, taper: 0.1 },
+  // GR6 de dupla embreagem e 6 marchas (relações de fábrica), diferencial 3,7; pneu traseiro 285/35 R20 (raio 0,354 m)
+  box: { type: 'dct', r: [4.056, 2.301, 1.595, 1.248, 1.001, 0.796], fd: 3.7, rev: 3.383, t: 0.15, fill: 0.6 }, R: 0.354,
+  drag: 0.36, roll: 3,                               // Cd·A ≈ 0,60 m²: máxima ~315 km/h (no corte da 6ª)
   dfF: 0.07, dfR: 0.11,                               // difusor e aerofólio pequeno: um pouco de pressão
+  susp: [1.8, 0.6, 1.5, 1.0],
   tw: 1.6, ltdF: 0.6, ls: 0.12, lsd: 0.7, lsdF: 0.3,  // autoblocante atrás; diferencial dianteiro aberto; frente mais carregada nas curvas
   awd: [0.02, 0.5, 2.2, 0.55, 12, 1],                 // parte na frente: mínima, máxima, ganho, início (uso da traseira), resposta, peso da curva
   brk: 1.45, bb: 0.7,
@@ -92,9 +113,9 @@ export const SPEC_GTR = {
   // o carro não roda, desliza rápido e a frente vai puxando para fora do drift se acelerar demais
   drift: { muRear: 0.92, awd: [0, 0.27, 1.4, 0.85, 9], lsd: 1, h: 0.5, ls: 0, dfF: 0, dfR: 0, brk: 1.2, bb: 0.66 },
   steerMax: 0.6, steerRate: 5.3, steerBack: 8,
-  gears: [15, 26, 37, 47.5, 58, 67], hl: 2.33, hw: 0.95, hh: 1.37,
-  drive: 'awd', rpmLo: 1500, rpmHi: 7100, idle: 850, down: 4300, shiftT: 0.06, wheelR: 0.37,
-  nLim: 4200, slipRpm: 3900,                          // controle de largada: segura ~4.000 rpm parado e a embreagem patina até ~25 km/h
+  hl: 2.33, hw: 0.95, hh: 1.37,
+  drive: 'awd', rpmHi: 7100, idle: 850, wheelR: 0.37,
+  nLim: 4200,                                         // controle de largada: segura ~4.000 rpm parado e a embreagem patina na saída
 };
 // "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
 // (menos aderência no pico, mas quase não perdem força de lado: o drift fica mais fácil de segurar)
@@ -111,7 +132,7 @@ export class Car {
     this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0;
     this.ax = 0; this.ay = 0;                          // acelerações no corpo (filtradas) p/ carga e balanço
     this.gear = 1; this.rpm = 1000; this.spin = 0;     // spin = patinação das rodas de tração 0..1
-    this.fwd = spec.drive === 'fwd'; this.awd = spec.drive === 'awd'; this.kF = 0; this.spinF = this.spinR = 0; this.shiftCut = 0; this.wheelRoll = 0;
+    this.fwd = spec.drive === 'fwd'; this.awd = spec.drive === 'awd'; this.kF = 0; this.spinF = this.spinR = 0; this.wheelRoll = 0;
     this.slipR = 0; this.slipF = 0; this.beta = 0;
     this.input = { gas: 0, brake: 0, steer: 0, hb: 0 };
     this.assist = 0.6;                                  // ajuda de contraesterço (0 = desligada)
@@ -123,12 +144,121 @@ export class Car {
     this.wearOn = false;                                // desgaste dos pneus ligado?
     this.tires = [0, 1, 2, 3].map(() => ({ ts: AMB, tc: AMB, wear: 0 }));   // 0/1 dianteiros esq./dir., 2/3 traseiros
     this.tcAct = this.espAct = this.absAct = 0; this.lockF = this.lockR = false; this.latUse = 0;
+    this.sl = 0;                                        // velocidade a mais da roda de tração (patinando), m/s
+    this.axV = this.ayV = 0;                            // suspensão (velocidade da transferência de carga)
+    this.t = 0; this.lastSh = -9; this.sh = null;       // troca de marcha em andamento
+    this.manual = false; this.req = 0; this.deny = 0;   // câmbio manual: pedido de troca e aviso de redução negada
+    this.cut = false; this.limT = 0; this.downshift = 0; this.blipT = 0;
+    this.boost = 0; this.shaft = 0;                     // turbo: pressão no coletor (bar, < 0 = vácuo) e rotação da turbina 0..1
   }
   // pneus na largada: frios (temperatura do ar) ou já na temperatura ideal
   warm(ideal) { for (const w of this.tires) { w.ts = w.tc = ideal ? 92 : AMB; w.wear = 0; } }
   axleGrip(a) { const S = a ? this.s : {}; return (tireGrip(this.tires[a * 2], S) + tireGrip(this.tires[a * 2 + 1], S)) / 2; }
   get speed() { return Math.hypot(this.vx, this.vy); }
   body() { const c = Math.cos(this.h), s = Math.sin(this.h); return [this.vx * c + this.vy * s, -this.vx * s + this.vy * c]; }
+
+  // relação total (caixa × diferencial) de uma marcha; -1 = ré
+  ratio(g) { const B = this.s.box; return (g < 0 ? B.rev : B.r[g - 1]) * B.fd; }
+  // pressão que o turbo sustenta num giro com o pé no fundo (bar): enche entre spool[0] e spool[1], cai um pouco no alto giro
+  bSS(rpm) { const T = this.s.turbo; return T.psi / PSI * sm(T.spool[0], T.spool[1], rpm) * (1 - T.taper * sm(T.spool[1], this.s.rpmHi, rpm)); }
+  // turbo: a turbina leva tempo para ganhar rotação (lag, maior em baixo giro) e o coletor segue a turbina;
+  // pé fora: a borboleta fecha e o coletor vai para vácuo (a válvula de alívio solta a pressão). Devolve o fator de torque.
+  turboStep(dt, rpm, u) {
+    const S = this.s, T = S.turbo;
+    if (!T) { this.boost += ((u > 0.05 ? -0.05 * (1 - u) : -0.65 - 0.15 * rpm / S.rpmHi) - this.boost) * Math.min(1, dt * 12); return 1; }
+    const bMax = T.psi / PSI, bss = this.bSS(rpm), x = rpm / S.rpmHi;
+    const nT = Math.max(0.1 * x + 0.05, Math.sqrt(bss / bMax) * u);
+    this.shaft += (nT - this.shaft) * Math.min(1, dt / (nT > this.shaft ? T.up * (1.5 - x) : T.down));
+    const vac = -0.6 - 0.2 * x, on = Math.min(1, u / 0.4);
+    const pT = u < 0.02 ? vac : vac * (1 - on) + Math.min(bMax * this.shaft * this.shaft, bss) * on;
+    this.boost += (pT - this.boost) * Math.min(1, dt / (pT > this.boost ? 0.07 : 0.04));
+    return (1 + Math.max(0, this.boost) / PA) / (1 + bss / PA);
+  }
+  // motor + turbo + embreagem: devolve o torque que sai da embreagem (N·m) e a inércia do motor presa às rodas
+  drivetrain(dt, vx, vw, espCut, parado) {
+    const S = this.s, E = S.eng, B = S.box, sh = this.sh;
+    const fr = r => E.fric[0] + E.fric[1] * r / 1000;                // atrito/bombeamento (freio-motor)
+    if (parado) {   // largada: ponto morto (dá para acelerar até o corte) ou marcha lenta
+      const nt = S.idle + this.thr * ((S.nLim || S.rpmHi) + 150 - S.idle);
+      this.rpm += (nt - this.rpm) * Math.min(1, dt * (nt > this.rpm ? 14 : 2.2)); if (S.nLim) this.rpm = Math.min(this.rpm, S.nLim + 60);
+      this.turboStep(dt, this.rpm, this.thr * 0.7); return { T: 0, I: 0 };   // controle de largada: segura o giro e já enche um pouco
+    }
+    // corte de giro: a injeção corta no limite e só volta ~180 rpm abaixo (o giro "bate" no corte)
+    if (this.rpm >= S.rpmHi) this.cut = true; else if (this.rpm < S.rpmHi - 180) this.cut = false;
+    let u = this.cut ? 0 : this.thr * espCut;
+    if (S.vLim) u *= clamp((S.vLim - vx) / 0.7, 0, 1);                // velocidade limitada eletronicamente
+    const g = this.gear >= 1 ? this.ratio(this.gear) : 0, rW = vw / S.R * g * RPM;   // giro que as rodas impõem
+    let rpm = this.rpm, T = 0, I = 0, f = 1;
+    if (sh) {
+      sh.t += dt; const p = Math.min(1, sh.t / sh.T), rN = Math.max(rW, S.idle);
+      if (sh.up && B.type !== 'mt') {     // dupla embreagem: a outra embreagem já assume, o torque quase não cai
+        const w = sm(0.1, 0.9, p); rpm = sh.r0 + (rN - sh.r0) * w;       // e o giro desce numa curva em S
+        f = B.fill; T = 0.3 * E.I * (sh.r0 - rN) / RPM / sh.T * (p > 0.1 && p < 0.9 ? 1 : 0);   // energia do volante do motor
+      } else if (sh.up) {                 // manual: alivia, pisa na embreagem, o giro cai sozinho, engata e solta
+        if (p < 0.2) { rpm = vw / S.R * this.ratio(sh.from) * RPM; f = (1 - p / 0.2) * this.ratio(sh.from) / g; }
+        else if (p < 0.75) { rpm = Math.max(rN * 0.9, S.idle, rpm - fr(rpm) / E.I * RPM * dt); u = 0; f = 0; }
+        else { const w = (p - 0.75) / 0.25; rpm += (rN - rpm) * Math.min(1, w * w + dt * 20); f = w; }
+      } else {                            // redução: punta-taco (acelerada automática) para o giro já chegar casado
+        rpm = sh.r0 + (rN - sh.r0) * sm(0.05, 0.75, p);
+        f = p < 0.8 ? (B.type !== 'mt' && this.thr > 0.5 ? 0.5 : 0) : (p - 0.8) / 0.2;
+        if (p < 0.8 && this.thr < 0.5) u = 0;
+      }
+      if (p >= 1) this.sh = null;
+    }
+    const tf = this.turboStep(dt, rpm, u);
+    const Te = r => (u > 0 ? Math.min(u, tf) * tab(E.tq, r) : 0) - (1 - u) * fr(r);
+    const rT = S.idle + this.thr * (E.launch - S.idle);               // giro em que a embreagem patina na saída
+    if (sh) { T += Te(rpm) * f; I = f > 0.5 ? E.I : 0; }
+    else if (rW < rT || g === 0) {        // embreagem patinando (saída/arrancada): segura o giro, passa o torque do motor
+      rpm += (rT - rpm) * Math.min(1, dt * (rT > rpm ? 7 : 3)); T = g ? Math.max(0, Te(rpm)) : 0;
+    } else { rpm = rW; T = Te(rpm); I = E.I; }                        // engatado: motor preso às rodas
+    this.rpm = clamp(rpm, S.idle * 0.85, S.rpmHi + 250);
+    return { T, I };
+  }
+  // câmbio: automático (cada modo troca de um jeito) ou manual (pedidos em this.req)
+  gearbox(dt, vx, vw) {
+    const S = this.s, B = S.box, A = this.aid, n = B.r.length, hi = S.rpmHi;
+    this.deny = Math.max(0, this.deny - dt);
+    if (this.reverse || vx < -0.5) { if (this.gear !== -1) { this.gear = -1; this.sh = null; } return; }
+    if (this.gear < 1) { this.gear = 1; this.sh = null; }
+    const rAt = gg => vw / S.R * this.ratio(gg) * RPM, rpm = rAt(this.gear), u = this.thr;
+    this.limT = this.cut || rpm > hi - 250 ? this.limT + dt : Math.max(0, this.limT - dt * 3);   // tempo batendo no corte
+    if (this.sh) return;
+    const req = this.req; this.req = 0;
+    let to = 0;
+    if (this.manual) {
+      if (req > 0 && this.gear < n) to = this.gear + 1;
+      else if (req < 0 && this.gear > 1) { if (rAt(this.gear - 1) <= hi + 150) to = this.gear - 1; else this.deny = 0.6; }
+      else if (this.gear > 1 && vx < 3 && rpm < S.idle) to = 1;                      // quase parando: volta para a 1ª
+    } else {
+      const m = A.id, race = m === 'drift' || m === 'off', side = Math.abs(this.beta) > 0.2, brake = this.brk > 0.2;
+      const gap = this.t - this.lastSh, r1 = this.gear > 1 ? rAt(this.gear - 1) : 1e9, L = (a, b) => (a + (b - a) * u) * hi;
+      // giro mínimo antes de reduzir (com o pé mais fundo, segura mais giro)
+      const dn = Math.max(S.idle + 350, m === 'conforto' ? L(0.2, 0.36) : m === 'esporte' ? L(0.32, 0.45) : L(0.4, 0.5));
+      let up = m === 'conforto' ? (u > 0.9 ? hi - 300 : L(0.3, 0.72))
+        : m === 'esporte' ? (u > 0.9 ? hi - 120 : this.latUse > 0.55 || u < 0.1 ? hi * 0.88 : L(0.48, 0.9))   // tirou o pé: segura a marcha
+          : (u > 0.9 ? (this.limT > (side ? 0.9 : 0.12) ? 0 : 1e9) : side && u > 0.3 ? 1e9 : u < 0.1 ? hi * 0.9 : L(0.55, 0.85));   // corrida: bate no corte antes
+      if (brake) up = 1e9;
+      if (this.gear < n && rpm > up && rAt(this.gear + 1) > dn + 0.06 * hi * (1 - u) && gap > (race ? 0.2 : m === 'esporte' ? 0.35 : 0.7)) to = this.gear + 1;
+      else if (this.gear > 1 && gap > (race ? 0.18 : 0.3)) {
+        const kick = u > 0.9 && rpm < hi * 0.62 && r1 < hi * (race ? 0.92 : 0.86);    // kickdown / pé no fundo: busca a faixa forte
+        const brk = brake && !(race && side) && r1 < hi * (m === 'conforto' ? 0.62 : m === 'esporte' ? 0.8 : 0.9);   // freando: reduz cedo
+        if (kick || brk || (rpm < dn && r1 < hi * 0.9 && !(race && side && rpm > hi * 0.38))) to = this.gear - 1;
+      }
+    }
+    if (to) this.shift(to);
+  }
+  shift(to) {
+    const S = this.s, up = to > this.gear, id = this.aid.id;
+    const mf = this.manual ? 1 : id === 'conforto' ? 1.7 : id === 'off' ? 0.9 : 1;
+    this.sh = { t: 0, T: S.box.t * mf * (up ? 1 : 1.25), up, r0: this.rpm, from: this.gear };
+    this.gear = to; this.lastSh = this.t;
+    if (!up) {
+      this.downshift++;
+      if (this.thr < 0.5) this.blipT = this.sh.T;                       // acelerada da redução (som)
+      if (this.thr < 0.2 && this.speed > 8) this.pop = 0.4 + Math.random() * 0.3;
+    }
+  }
 
   step(dt, locked = false) {
     const S = this.s, inp = this.input, c = Math.cos(this.h), s = Math.sin(this.h);
@@ -181,17 +311,12 @@ export class Car {
       espBrake = Math.abs(Mz) / 0.8 * 0.6; espCut = clamp(1 - A.esp * 4 * (Math.abs(eo) + Math.abs(eb)), 0, 1);
       this.espAct = Math.abs(Mz) > 250 ? 1 : 0;
     }
-    // força longitudinal pedida
-    let Fxf = 0, Fxr = 0, drive = 0, reverse = false;
+    // força longitudinal: freios e o que o motor manda pelas rodas de tração
+    let Fxf = 0, Fxr = 0, drive = 0, reverse = false, Ieng = 0;
     this.tcAct = this.absAct = 0; this.lockF = this.lockR = false;
+    const vw = Math.max(0, vx) + this.sl;               // velocidade da roda de tração (inclui a patinação)
     if (!locked) {
       const back = vx < -0.8;                          // andando de ré: o acelerador vira freio
-      if (this.thr > 0.01 && !back) {
-        const top = S.gears[this.gear - 1] || 60;
-        const limiter = this.rpm > S.rpmHi - 50 && this.gear === S.gears.length ? 0 : 1;
-        drive = this.thr * Math.min(S.fLow, S.power / Math.max(vx, 5)) * limiter * (this.shiftCut > 0 ? 0.12 : 1) * espCut;
-        if (vx > top * 1.02 && this.gear === S.gears.length) drive = 0;
-      }
       const bIn = back ? inp.gas : vx > 0.8 ? this.brk : 0, dir = Math.sign(vx);
       if (bIn > 0) {
         const bf = bIn * W * (S.brk || 1.15), bb = S.bb || 0.66, wf = bf * bb, wr = bf * (1 - bb);
@@ -202,9 +327,13 @@ export class Car {
         }
       }
       if (this.brk > 0 && vx <= 0.8 && !inp.gas) {   // ré: força de ~0,35 g até ~45 km/h (corte de giro da ré)
-        drive = -this.brk * Math.min(S.fLow * 0.55, S.m * 3.6) * clamp((12.5 + vx) / 3, 0, 1); reverse = true;
+        drive = -this.brk * S.m * 3.6 * clamp((12.5 + vx) / 3, 0, 1); reverse = true;
+      } else if (!back) {
+        const pt = this.drivetrain(dt, vx, vw, espCut);   // torque na embreagem (N·m) e inércia do motor colada às rodas
+        if (this.gear >= 1) { const g = this.ratio(this.gear); Ieng = pt.I * g * g; drive = pt.T * g * S.eng.eff / S.R * S.m / (S.m + Ieng / (S.R * S.R)); }
       }
-    } else if (spd > 0.05) Fxf -= Math.sign(vx) * W * 0.9;
+    } else { if (spd > 0.05) Fxf -= Math.sign(vx) * W * 0.9; this.drivetrain(dt, vx, vw, 1, true); }
+    this.reverse = reverse;
     // patinação: pedir mais força do que o pneu aguenta faz a roda girar em falso
     // (tração traseira: a traseira escapa; dianteira: o carro sai de frente)
     const fwd = this.fwd, awd = this.awd, capD = fwd ? capF : capR, sp0 = S.sp0 || 0.9;
@@ -218,8 +347,8 @@ export class Car {
       tractF = Math.max(1, capF * (1 - (1 - (S.lsdF ?? 0.3)) * clamp(2 * dF / Fzf, 0, 1)));
       // (a embreagem só passa força da traseira, que gira mais, para a frente: a frente nunca recebe mais do que aguenta)
       // (uso da traseira = força pedida + quanto ela já trabalha de lado: escorregando na curva, a frente ajuda a puxar)
-      const uR = W4[5] ? Math.hypot(drive / tract, W4[5] * this.latUse) : drive / tract;
-      const kT = hb ? W4[1] : drive > 0 ? clamp(W4[0] + W4[2] * (uR - W4[3]), W4[0], Math.min(W4[1], tractF / (tractF + tract))) : W4[0];
+      const uR = W4[5] ? Math.hypot(Math.max(0, drive) / tract, W4[5] * this.latUse) : Math.max(0, drive) / tract;
+      const kT = hb ? W4[1] : drive > 0 ? clamp(W4[0] + W4[2] * (uR - W4[3]) + (this.sl > 0.5 ? 0.15 : 0), W4[0], Math.min(W4[1], tractF / (tractF + tract))) : W4[0];
       this.kF += (kT - this.kF) * Math.min(1, dt * (W4[4] || 12)); k = this.kF;
       tTot = Math.min(tract / (1 - k), k > 0.01 ? tractF / k : 1e9);   // força total até o primeiro eixo chegar ao limite
     }
@@ -227,28 +356,41 @@ export class Car {
       // (a patinação tolerada cai com a velocidade: da 2ª marcha em diante praticamente não patina)
       const lu = Math.min(0.98, this.latUse) * A.tcLat, sl = A.tc * (1 - 0.85 * sm(6, 18, vx));
       const allow = tTot * Math.min(sp0 + sl * 0.3, Math.sqrt(Math.max(0.04, 1 - lu * lu)) * (sp0 + sl * 0.3));
-      if (drive > allow) { drive = Math.max(0, allow); this.tcAct = 1; }
+      if (drive > allow || this.sl > 1) { drive = Math.max(0, Math.min(drive, allow) * (this.sl > 1 ? 0.6 : 1)); this.tcAct = 1; }
     }
     const pos = drive > 0 ? 1 : 0;
+    // roda de tração: enquanto o pneu segura, ela rola junto com o carro; passando do limite ela dispara (com o
+    // motor junto, por isso o giro sobe) e só volta a agarrar quando a força cai (alivia o pé, corte de giro, troca)
+    const sRef = 2.5 + 0.1 * Math.abs(vx);
+    const wheel = (want, tr, cap) => {
+      if (this.sl <= 0 && want <= tr * 0.98) { this.sl = 0; return Math.max(want, -cap * 0.98); }
+      const Ftr = tr * (0.98 - 0.12 * clamp(this.sl / sRef, 0, 1)), meff = (Ieng + 2.4) / (S.R * S.R);
+      this.sl = Math.max(0, this.sl + (want - Ftr) / meff * dt);
+      return this.sl > 0 ? Ftr : Math.max(want, -cap * 0.98);
+    };
+    const ss = () => clamp(this.sl / sRef, 0, 1);
     let spinLF = 0, spinLR = 0;
     if (awd) {   // cada eixo com a sua parte: patina (e perde aderência lateral) quem passar do próprio limite
       const wR = Fxr + drive * (1 - k), wF = Fxf + drive * k;
-      this.spinR = clamp((Math.abs(wR) / tract - sp0) / 0.3, 0, 1) * pos; this.spinF = clamp((Math.abs(wF) / tractF - sp0) / 0.3, 0, 1) * pos;
-      spinLR = clamp((Math.abs(wR) / Math.max(capR, 1) - sp0) / 0.3, 0, 1) * pos; spinLF = clamp((Math.abs(wF) / Math.max(capF, 1) - sp0) / 0.3, 0, 1) * pos;
+      const preR = clamp((Math.abs(wR) / tract - sp0) / 0.3, 0, 1) * pos;
+      this.spinF = clamp((Math.abs(wF) / tractF - sp0) / 0.3, 0, 1) * pos;
+      spinLF = clamp((Math.abs(wF) / Math.max(capF, 1) - sp0) / 0.3, 0, 1) * pos;
+      Fxr = wheel(wR, tract, capR); this.spinR = Math.max(preR, ss());
+      spinLR = Math.max(clamp((Math.abs(wR) / Math.max(capR, 1) - sp0) / 0.3, 0, 1) * pos, ss());
       this.spin = Math.max(this.spinR, this.spinF);
-      Fxr = clamp(wR, -capR * 0.98, pos ? tract * (0.98 - this.spinR * 0.12) : capR * 0.98);
       Fxf = clamp(wF, -capF * 0.98, pos ? tractF * (0.98 - this.spinF * 0.12) : capF * 0.98);
     } else {
       const want = (fwd ? Fxf : Fxr) + drive;
       // patinação das rodas (fumaça/marcas/giro) e quanto ela tira de aderência lateral do eixo todo
-      this.spin = clamp((Math.abs(want) / tract - sp0) / 0.3, 0, 1) * pos;
-      const spinL = clamp((Math.abs(want) / Math.max(capD, 1) - sp0) / 0.3, 0, 1) * pos;
-      const Fxd = clamp(want, -capD * 0.98, pos ? tract * (0.98 - this.spin * 0.12) : capD * 0.98);
+      const Fxd = wheel(want, tract, capD);
+      this.spin = Math.max(clamp((Math.abs(want) / tract - sp0) / 0.3, 0, 1) * pos, ss());
+      const spinL = Math.max(clamp((Math.abs(want) / Math.max(capD, 1) - sp0) / 0.3, 0, 1) * pos, ss());
       if (fwd) { Fxf = Fxd; spinLF = spinL; this.spinF = this.spin; this.spinR = 0; } else { Fxr = Fxd; spinLR = spinL; this.spinR = this.spin; this.spinF = 0; }
     }
     // freio de mão: traseira travada desliza (força oposta ao deslizamento)
     let latCapR;
     if (hb) {
+      if (!fwd) this.sl = 0;
       Fxr = -Math.sign(vx) * Math.min(Math.abs(vx) * S.m * 2, capR * 0.55);
       latCapR = capR * 0.32;
     } else {
@@ -266,13 +408,16 @@ export class Car {
     const Fyf = -latCapF * tire(af, S.bF, S.c);
     const Fyr = -latCapR * tire(ar, S.bR, S.cR || S.c);   // cR: pneu de drift (perde pouco depois do pico)
     const dl = this.lockF ? 0 : delta, cd = Math.cos(dl), sd = Math.sin(dl);   // roda travada: a força segue o escorregamento, não o volante
-    const fx = Fxr + Fxf * cd - Fyf * sd - espBrake * Math.sign(vx) - S.drag * vx * Math.abs(vx) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
+    const fx = Fxr + Fxf * cd - Fyf * sd - espBrake * Math.sign(vx) - S.drag * vx * Math.abs(vx) - 0.012 * W * clamp(vx / 2, -1, 1) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
     const fy = Fyr + Fxf * sd + Fyf * cd;
     const tq = S.a * (Fyf * cd + Fxf * sd) - S.b * Fyr - this.r * 260 + Mz;   // pequeno amortecimento de guinada + ESP
     this.latUse = Math.abs(fwd ? Fyf : Fyr) / Math.max(1, fwd ? capF : capR);
     this.heat(dt, vx, vy, delta, Fxf, Fxr, Fyf, Fyr, Fzf, Fzr, hb);
-    this.ax += (fx / S.m - this.ax) * Math.min(1, dt * 7);
-    this.ay += (fy / S.m - this.ay) * Math.min(1, dt * 7);
+    // suspensão: a carroceria inclina e a carga passa de um eixo/lado para o outro pelas molas e amortecedores
+    // (resposta de 2ª ordem, com a frequência e o amortecimento de cada carro: firme no GT3 RS, macio no C63)
+    const [fq, zt] = S.susp || [1.8, 0.6], wn = 2 * Math.PI * fq;
+    this.axV += (wn * wn * (fx / S.m - this.ax) - 2 * zt * wn * this.axV) * dt; this.ax += this.axV * dt;
+    this.ayV += (wn * wn * (fy / S.m - this.ay) - 2 * zt * wn * this.ayV) * dt; this.ay += this.ayV * dt;
     // integra no mundo (a rotação já entra ao reprojetar no próximo passo)
     let wx = this.vx + (fx * c - fy * s) / S.m * dt;
     let wy = this.vy + (fx * s + fy * c) / S.m * dt;
@@ -288,34 +433,14 @@ export class Car {
     }
     this.vx = wx; this.vy = wy;
     this.x += wx * dt; this.y += wy * dt; this.h += this.r * dt;
-    // câmbio e giro do motor
-    const v = Math.max(0, vx);
-    if (reverse || vx < -0.5) this.gear = -1;
-    else {
-      if (this.gear < 1) this.gear = 1;
-      const rpmAt = g => S.rpmLo + v / S.gears[g - 1] * (S.rpmHi - S.rpmLo);
-      if (rpmAt(this.gear) > S.rpmHi - 100 && this.gear < S.gears.length && this.thr > 0.2) { this.gear++; this.shiftCut = S.shiftT; this.shR0 = this.rpm; }
-      else if (this.gear > 1 && rpmAt(this.gear) < S.down) {
-        this.gear--; this.downshift = (this.downshift || 0) + 1;
-        if (this.thr < 0.5 && v > 6) this.blipT = 0.17;                       // PDK: acelerada automática para igualar o giro
-        if (this.thr < 0.2 && v > 8) this.pop = 0.4 + Math.random() * 0.3;
-      }
-    }
-    const span = S.rpmHi - S.rpmLo;
-    const base = this.gear === -1 ? S.rpmLo + Math.abs(vx) / 8 * span * 0.55 : S.rpmLo + v / S.gears[this.gear - 1] * span;
-    this.blipT = Math.max(0, (this.blipT || 0) - dt); this.shiftCut = Math.max(0, this.shiftCut - dt);
-    let tgtRpm = clamp(Math.max(base + this.spin * span * 0.486 + (this.blipT > 0 ? span * 0.125 : 0), S.idle + this.thr * 1500), S.idle - 50, S.rpmHi + 100);
-    if (S.slipRpm && this.gear === 1) tgtRpm = Math.max(tgtRpm, S.idle + this.thr * (S.slipRpm - S.idle));   // dupla embreagem na largada: a embreagem patina e segura o giro
-    if (this.neutral) {   // parado acelerando: sobe rápido até o corte e desce devagar (volante pesado)
-      const nt = S.idle + this.thr * (S.nLim + 150 - S.idle);
-      this.rpm += (nt - this.rpm) * Math.min(1, dt * (nt > this.rpm ? 14 : 2.2)); this.rpm = Math.min(this.rpm, S.nLim + 60);
-    } else if (S.shiftCurve && this.shiftCut > 0) {   // embreagem da próxima marcha puxando o giro para baixo (curva em S)
-      const u = 1 - this.shiftCut / S.shiftT, w = u < 0.15 ? 0 : u > 0.85 ? 1 : (u - 0.15) / 0.7;
-      this.rpm = this.shR0 + (tgtRpm - this.shR0) * w * w * (3 - 2 * w);
-    } else this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * (S.rpmK || 10));
+    // câmbio (automático conforme o modo, ou manual) e giro de ré
+    this.t += dt;
+    if (!locked) this.gearbox(dt, vx, Math.max(0, vx) + this.sl);
+    if (this.gear === -1) this.rpm += (S.idle + Math.abs(vx) / S.R * this.ratio(-1) * RPM - this.rpm) * Math.min(1, dt * 10);
+    this.blipT = Math.max(0, (this.blipT || 0) - dt);
     if (this.thr < 0.1 && this.rpm > S.rpmHi * 0.8 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
     this.pop = Math.max(0, this.pop - dt);
-    this.wheelSpin += (vx + this.spin * 25) / S.wheelR * dt;     // rodas de tração
+    this.wheelSpin += (vx + this.sl) / S.wheelR * dt;           // rodas de tração
     this.wheelRoll += vx / S.wheelR * dt;                         // rodas livres
   }
 
