@@ -530,7 +530,9 @@ const V8_PROFILES = {
     // troca (7G SPEEDSHIFT): a ignição atrasa (ronco cai e fica áspero, "brap"), a marcha entra e o giro desce,
     // a força volta aos poucos. Tempos em segundos: queda, segura, volta
     shift: { cut: 0.03, hold: 0.13, ret: 0.1, depth: 0.6, rasp: 1.8, brap: [2, 3] },
-  },
+  },  // Dodge Challenger SRT Demon: HEMI 6.2 (ordem 1-8-4-3-6-5-7-2) com escape em X (as bancadas se misturam e a 4ª ordem
+  // domina, como nas gravações) e o assobio do compressor de parafuso duplo, 11,5× o giro do virabrequim (medido)
+  demon: { bank: [0, 1, 1, 0, 1, 0, 0, 1], header: [0.48, 0.5, 0.46, 0.52, 0.49, 0.47, 0.51, 0.5], runner: [0.42, 0.56, 0.5, 0.62, 0.46, 0.58, 0.52, 0.44], gapAmp: [0.8, 1, 1.2], imb: { amp: [1, 0.97, 1.03, 0.98, 1.02, 0.97, 1.03, 0.99], deg: [0, 1, -1, 0.5, -1, 1, -0.5, 1] }, pipe: [1.4, 1.46], pipeG: -0.4, pipeLp: 650, xpipe: 0.15, trans: [1, 1.15], helm: [[96, 0.8], [92, 0.8]], helmG: 0.4, muff: [600, 2000, 0.15], tail: [0.3, 0.32], tailG: -0.12, rad: 3, mic: [1, 0.85, 0.0004], prBase: 7, prTime: 0.00028, turb: 0.6, overrun: 0.3, noise: [0.7, [500, 1, 0.8], [1400, 0.9, 1.1], [3000, 1.1, 0.6]], rumble: 2, intake: 0.3, rpmRef: 6500, idle: [750, 2200], limit: 6500, limDrop: 4000, limRise: [6000, 2000], limH: [220, 200], nLim: 4000, nCut: { limDrop: 2200, limRise: [4200, 1500], limH: [220, 200] }, eq: [[1100, 1.2, 1]], afterfire: 0.012, popScale: 1.3, pre: 0.2, gain: 0.62, shift: { cut: 0.025, hold: 0.09, ret: 0.12, depth: 0.5, rasp: 1.3, brap: [1, 2] }, sc: { ord: 11.5, h: [1, 0.4, 0.2, 0.11, 0.08, 0.056], lvl: 0.075, rexp: 1.6, load: [0.35, 0.65], fm: 0.01, hiss: 0.5, hzk: 2, lp: 7000 } },
 };
 
 class V8Processor extends AudioWorkletProcessor {
@@ -556,6 +558,8 @@ class V8Processor extends AudioWorkletProcessor {
     this.valve = new Biquad().set('bp', 4300, 2, fs); this.block = new Biquad().set('bp', 1050, 4, fs);
     this.outLp = new Biquad().set('lp', 9000, 0.7, fs); this.dc = new Biquad().set('hp', 36, 0.7, fs);
     this.eq = pf.eq.map(e => new Biquad().set('bp', e[0], e[1], fs));
+    // compressor (Demon): assobio dos rotores preso ao giro (ordem `ord` do virabrequim) e o chiado do ar passando por eles
+    this.sc = pf.sc ? { ph: 0, w: 0, mod: 0, lp: new Biquad().set('lp', pf.sc.lp, 0.7, fs), hz: new Biquad().set('bp', 2000, 2.5, fs), hzF: 0 } : null;
     // intervalo até a combustão anterior da mesma bancada (90°, 180° ou 270° no V8 cruzado)
     this.gapK = pf.bank.map((b, k) => { let j = 1; while (pf.bank[(k - j + 8) % 8] !== b) j++; return pf.gapAmp[Math.min(2, j - 1)]; });
     this.A = new Float32Array(8); this.B = new Float32Array(8); this.Cin = new Float32Array(8); this.jit = new Float32Array(8);
@@ -646,6 +650,7 @@ class V8Processor extends AudioWorkletProcessor {
       // ronco do gás: forte com o pé no fundo em giro alto; ao tirar o pé, o borbulho do ar passando pelo escape quente
       const nAmt = 0.003 + 0.9 * Math.pow(load, 1.8) * (0.35 + 0.65 * rpm / pf.rpmRef) + pf.overrun * (1 - smooth(0.05, 0.2, load)) * smooth(1800, 4500, rpm);
       let mic = 0;
+      if (pf.xpipe) { const xm = pf.xpipe, a0 = b0; b0 = b0 * (1 - xm) + b1 * xm; b1 = b1 * (1 - xm) + a0 * xm; }   // tubo em X: as bancadas se misturam
       for (let sd = 0; sd < 2; sd++) {
         const C = S[sd], p0 = C.pipe.run((sd ? b1 : b0) + send * 0.5), p = p0;
         C.d.push(p); C.e.push(sd ? f1 : f0);
@@ -667,6 +672,15 @@ class V8Processor extends AudioWorkletProcessor {
       let y = mic + rum + intake + mech + popOut;
       let yq = y; for (let j = 0; j < this.eq.length; j++) yq += this.eq[j].run(y) * pf.eq[j][2];   // ressonâncias da carcaça do abafador e das ponteiras
       y = this.dc.run(this.outLp.run(yq));
+      if (this.sc) {   // o rotor gira junto com o motor: o assobio sobe com o giro e fica mais forte com pressão (pé no fundo)
+        const C = pf.sc, Q = this.sc, fq = C.ord * rpm / 60;
+        Q.mod += (this.rand() - 0.5 - Q.mod) * 0.0006;
+        Q.ph = (Q.ph + fq * (1 + C.fm * Q.mod) / fs) % 1;
+        let w = 0; for (let k = 0; k < C.h.length; k++) w += Math.sin(6.2832 * (k + 1) * Q.ph) * C.h[k];
+        Q.w += (C.lvl * Math.pow(rpm / pf.rpmRef, C.rexp) * (C.load[0] + C.load[1] * load) - Q.w) * 0.0008;
+        if (Math.abs(fq - Q.hzF) > 15) { Q.hz.set('bp', Math.min(fq * C.hzk, 9000), 2.5, fs); Q.hzF = fq; }
+        y += Q.lp.run(w + Q.hz.run(this.rand() - 0.5) * C.hiss) * Q.w;
+      }
       out[i] = Math.tanh(y * pf.pre) / pf.pre * vol * pf.gain;   // nível interno com folga: a proteção só age nos estouros
     }
     for (let ch = 1; ch < outputs[0].length; ch++) outputs[0][ch].set(out);

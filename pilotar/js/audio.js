@@ -51,7 +51,7 @@ export const Snd = {
     defs.forEach((d, k) => {
       const ch = this.chans[k]; if (!ch || ch.profile === d.sound) return;
       if (ch.engine) { ch.engine.disconnect(); ch.engine.port.postMessage({ stop: 1 }); }
-      ch.engine = new AudioWorkletNode(this.ctx, d.sound === 'c63' ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
+      ch.engine = new AudioWorkletNode(this.ctx, ['c63', 'demon'].includes(d.sound) ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
       ch.engine.connect(ch.eg); ch.profile = d.sound; ch.whineK = d.whine;
     });
   },
