@@ -15,7 +15,7 @@ export const SPEC = {
   drag: 0.42, roll: 14,
   steerMax: 0.62, steerRate: 5.5, steerBack: 8,
   gears: [13.5, 21, 29, 37, 46, 58],                  // velocidade (m/s) no corte de giro de cada marcha
-  hl: 2.28, hw: 0.97,                                  // meia-caixa de colisão
+  hl: 2.28, hw: 0.97, hh: 1.3,                             // meia-caixa de colisão
   drive: 'rwd', rpmLo: 1800, rpmHi: 9000, idle: 950,  // tração e faixa de giro (rpmLo = giro parado em 1ª)
   down: 4300, shiftT: 0, wheelR: 0.34,                // giro de redução, corte de força na troca (PDK = 0)
 };
@@ -25,7 +25,7 @@ export const SPEC_TYPER = {
   mu: 1.2, muRear: 1.04, bF: 9, bR: 10, c: 1.55,
   power: 140000, fLow: 8800, drag: 0.40, roll: 14,
   steerMax: 0.6, steerRate: 5.5, steerBack: 8,
-  gears: [14, 24, 33, 42, 51, 60], hl: 2.29, hw: 0.95,
+  gears: [14, 24, 33, 42, 51, 60], hl: 2.29, hw: 0.95, hh: 1.42,
   drive: 'fwd', rpmLo: 1500, rpmHi: 7000, idle: 850, down: 3600, shiftT: 0.22, wheelR: 0.33,
 };
 
@@ -35,7 +35,7 @@ export const SPEC_C63 = {
   mu: 1.1, muRear: 1.0, bF: 8, bR: 9.5, c: 1.6,
   power: 188000, fLow: 12800, drag: 0.45, roll: 16,
   steerMax: 0.6, steerRate: 5.2, steerBack: 8,
-  gears: [17, 26, 36, 46, 56, 65, 75], hl: 2.3, hw: 0.95,
+  gears: [17, 26, 36, 46, 56, 65, 75], hl: 2.3, hw: 0.95, hh: 1.44,
   drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 720, down: 3300, shiftT: 0.18, wheelR: 0.34,
   rpmK: 6, shiftCurve: true,                          // na troca o giro desce em curva suave enquanto a marcha entra                                            // motor grande e pesado: o giro responde mais devagar
   nLim: 3900,                                         // em ponto morto (parado na largada) a injeção segura em ~4.000 rpm

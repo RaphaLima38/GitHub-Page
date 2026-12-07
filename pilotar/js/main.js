@@ -1,8 +1,8 @@
-import { Car, DriftScore, clamp, withTires } from './physics.js?v=2.5.0';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.5.0';
-import { World } from './render.js?v=2.5.0';
-import { Snd } from './audio.js?v=2.5.0';
-import { CARS, carById } from './cars.js?v=2.5.0';
+import { Car, DriftScore, clamp, withTires } from './physics.js?v=2.6.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.6.0';
+import { World } from './render.js?v=2.6.0';
+import { Snd } from './audio.js?v=2.6.0';
+import { CARS, carById } from './cars.js?v=2.6.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -299,6 +299,10 @@ function tireFx(c, dt, demo) {
   const kr = clamp(Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + (c.fwd ? 0 : c.spin * 0.9) + (c.input.hb && c.speed > 3 ? 0.7 : 0), 0, 1.2) * sp + (c.fwd ? 0 : burn);
   const kf = c.fwd ? clamp(c.spin * 0.9 + Math.max(0, Math.abs(c.slipF) - 0.2) * 1.5, 0, 1.2) * sp + burn : 0;
   marks(c, c.rearWheels(), kr, 'rw', dt, demo); marks(c, c.frontWheels(), kf, 'fw', dt, demo);
+  if (c.offroad && c.speed > 3) {   // rodando na terra/grama: as rodas levantam poeira mesmo sem patinar
+    const kd = clamp((c.speed - 3) / 14, 0, 1) * 0.6;
+    for (const j of [0, 1]) { world.smoke.tire(c, j, true, kd, dt, 1); world.smoke.tire(c, j, false, kd * 0.6, dt, 1); }
+  }
 }
 function marks(c, ws, k, key, dt, demo) {
   const prev = c[key] || (c[key] = [null, null]);
@@ -306,7 +310,7 @@ function marks(c, ws, k, key, dt, demo) {
     if (k > (demo ? 0.1 : 0.08)) {
       const p = prev[j]; if (p) world.skids.add(p[0], p[1], w[0], w[1], demo ? 0.4 : Math.min(0.75, 0.25 + k * 0.45));
       prev[j] = w;
-      const n = k * dt * (demo ? 40 : 55); for (let e = 0; e < n || Math.random() < n - e; e++) { world.smoke.emit(w[0], w[1], c.vx, c.vy, Math.min(1, k)); if (e > 3) break; }
+      world.smoke.tire(c, j, key === 'rw', demo ? k * 0.8 : k, dt, c.offroad ? 1 : 0);   // fumaça (ou poeira na terra): contato do pneu + caixa de roda
     } else prev[j] = null;
   });
 }
@@ -598,7 +602,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.5.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.6.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = start; $('resume').onclick = () => togglePause(); $('restart').onclick = start; $('tomenu').onclick = toMenu; $('again').onclick = start; $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -615,7 +619,7 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
-  window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, version: '2.5.0' };
-  console.info('PILOTAR v2.5.0');
+  window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, version: '2.6.0' };
+  console.info('PILOTAR v2.6.0');
   requestAnimationFrame(frame);
 })();
