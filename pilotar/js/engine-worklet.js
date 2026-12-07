@@ -18,8 +18,16 @@ const TAU = Math.PI * 2;
 
 class Biquad {
   constructor() { this.b0 = 1; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0; this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0; }
-  set(type, f, q, fs) {
+  set(type, f, q, fs, g) {
     const w = TAU * Math.min(f, fs * 0.45) / fs, c = Math.cos(w), s = Math.sin(w), a = s / (2 * q);
+    if (type === 'pk' || type === 'ls' || type === 'hs') {   // equalizador (RBJ): pico e prateleiras, ganho em dB
+      const A = Math.pow(10, (g || 0) / 40); let b0, b1, b2, a0, a1, a2;
+      if (type === 'pk') { b0 = 1 + a * A; b1 = -2 * c; b2 = 1 - a * A; a0 = 1 + a / A; a1 = -2 * c; a2 = 1 - a / A; }
+      else { const r = 2 * Math.sqrt(A) * a, sg = type === 'ls' ? 1 : -1;
+        b0 = A * ((A + 1) - sg * (A - 1) * c + r); b1 = 2 * sg * A * ((A - 1) - sg * (A + 1) * c); b2 = A * ((A + 1) - sg * (A - 1) * c - r);
+        a0 = (A + 1) + sg * (A - 1) * c + r; a1 = -2 * sg * ((A - 1) + sg * (A + 1) * c); a2 = (A + 1) + sg * (A - 1) * c - r; }
+      this.b0 = b0 / a0; this.b1 = b1 / a0; this.b2 = b2 / a0; this.a1 = a1 / a0; this.a2 = a2 / a0; return this;
+    }
     let b0, b1, b2; const a0 = 1 + a;
     if (type === 'bp') { b0 = a; b1 = 0; b2 = -a; }
     else if (type === 'lp') { b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2; }
@@ -92,8 +100,9 @@ const PROFILES = {
     // desequilíbrio entre cilindros (medido numa gravação de Civic Si turbo: ordens 0,5–1,5 e ímpares fortes)
     imb: { amp: [1, 0.8, 1.14, 0.88], deg: [0, 1.5, -1, 2] },
     // turbo: enche entre 1.700 e 3.300 rpm com o pé embaixo (atraso ~0,45 s), assobio do compressor
-    // de 2,2 a 7,2 kHz conforme o eixo gira, "whoosh" do ar e alívio ("pssh") ao tirar o pé
-    turbo: { rpm: [1700, 3300], spool: 0.45, fall: 0.15, coast: 0.9, whistle: [2200, 7200], wLevel: 0.025, whoosh: 0.1, bov: 0.2, torque: 0.6, lp: 1100 },
+    // de 2,2 a 7,2 kHz conforme o eixo gira (com volume e afinação oscilando como num rotor de verdade), "whoosh" do ar
+    // e alívio ("pssh") ao tirar o pé, tudo discreto perto do motor
+    turbo: { rpm: [1700, 3300], spool: 0.45, fall: 0.15, coast: 0.9, whistle: [2200, 7200], wLevel: 0.012, whNat: { am: 0.5, fm: 0.008, h2: 0.08 }, whoosh: 0.05, bov: 0.07, torque: 0.6, lp: 1100 },
   },
   // Nissan GT-R (R35): VR38DETT 3.8 V6 biturbo a 60°, ordem 1-2-3-4-5-6 (as bancadas alternam a cada 120°),
   // um turbo por bancada, tubos juntando num Y e escape direto de titânio (estilo Tomei Ti), 4 ponteiras.
@@ -102,22 +111,35 @@ const PROFILES = {
   // Em giro baixo as turbinas "comem" os harmônicos (ronco grosso e redondo); em cima, com pressão, o escape
   // aberto rasga: harmônicos fortes até ~1,5 kHz e ressonância do titânio em ~1 kHz.
   gtr: {
-    cyl: 6, bank: [0, 1, 0, 1, 0, 1], primary: [0.3, 0.34, 0.32, 0.35, 0.31, 0.33], primG: -0.3, primLp: [3200, 100],
-    banks: [[0.7, -0.25, 2600], [0.74, -0.25, 2500]], bankD: 0.0002, main: [2.2, 450, -0.25, 3000],
+    cyl: 6, bank: [0, 1, 0, 1, 0, 1], primary: [0.32, 0.32, 0.33, 0.33, 0.31, 0.31], primG: -0.3, primLp: [3000, 0],
+    // as duas bancadas iguais e sem atraso entre elas: ronco de V6 (com bancadas desiguais soava como boxer)
+    banks: [[0.72, -0.25, 2550], [0.72, -0.25, 2550]], bankD: 0, main: [2.2, 450, -0.25, 3000],
     chamber: [0.35, 450, 0.15, 2600], bypHp: 150, tail: [0.25, 420, -0.1, 3500],
     runner: [[0.35, 0.4, 2600], [0.37, 0.4, 2500]], box: [[500, 1.2], [1300, 1.6]], inLp: 3500,
     limit: 7100, limDrop: 5000, limRise: [8500, 3000], limH: [180, 180],
     nLim: 4200, nCut: { limDrop: 4500, limRise: [6000, 2000], limH: [70, 110], pop: 0.35, amp: 0.4 },   // controle de largada (ignição atrasada)
-    rpmRef: 7100, idle: [900, 2600], lumpyIdle: 0.06, idleBoost: 1,
+    rpmRef: 7100, idle: [900, 2600], lumpyIdle: 0.06, idleBoost: 0,
     flapLoad: [0, 0.01], flapRpm: [0, 1], muff: [400, 400, 0.3], bypMix: 0.5,
     inRpm: [2500, 7000], inGain: 0.5, afterfire: 0.006, popScale: 1,
-    shift: { dur: 0.08, depth: 0.5, manual: false, pop: true }, vtec: null, gain: 0.85,
-    prBase: 8, prTime: 0.0003, turb: 0.8, rad: 2, outLp: 4800, aRpm: -0.3,
-    eq: [[1000, 2.2, 1.6]],
-    imb: { amp: [1, 0.93, 1.06, 0.95, 1.05, 0.97], deg: [0, 1.5, -1, 0.8, -1.2, 0.6] },
-    turbo: { rpm: [2000, 3400], spool: 0.35, fall: 0.15, coast: 0.8, whistle: [2800, 8500], wLevel: 0.02, whoosh: 0.08, bov: 0.15, torque: 0.6, lp: 1800, lpPow: 1.5 },
-    rasp: { g: 0.8, f: [1500, 1.3], hp: 500, att: 0.05, rel: 0.004, base: 0.12, rpm: [700, 4000] },
+    shift: { dur: 0.08, depth: 0.5, manual: false, pop: true }, vtec: null, gain: 0.86,
+    prBase: 5.5, prTime: 0.0003, turb: 0.4, rad: 2, outLp: 5000, aRpm: -0.3, cov: 0.14, jitHi: 0.3,
+    eq: [[1000, 2.2, 2]],
+    peq: [[1800, 0.7, -4, 'hs'], [150, 0.7, 4, 'ls'], [2000, 1.4, 3, 'pk'], [5000, 0.7, -4, 'hs']],
+    imb: { amp: [1, 1.27, 1.3, 1.022, 0.7, 1.093], deg: [0, 1.27, 1.18, -0.77, 1.8, -4] },
+    // frente de onda de cada pulso (escape direto): agudos limpos que crescem com carga e giro
+    edge: { g: 0.45, tr: 0.000015, td: 0.0004, hp: 1300, lp: 6000, p: 2, q: 1.5 },
+    drive: 0.5, lim: { thr: 0.6625, rel: 0.12, la: 0.003 },   // limitador que olha 3 ms à frente (sem cortes bruscos)
+    // estouros com mais "pow": baque grave forte, estalo menos agudo e corpo em ~600 Hz
+    popX: { T: 2.5, cr: 0.25, lp: 0.8, tb: 1.6, send: 0.2, th: [0.6, 0.4], bang: 1.3, crack: 1.8, thG: 11 }, popPost: 1.4, popBody: [620, 1.3, 2.5],
+    // turbo com física (eixo enche com a energia do escape), assobio natural e flutter ("tchu tchu tchu") ao tirar o pé:
+    // quanto mais pressão havia, mais longo, forte e agudo o flutter, e o assobio do eixo desce devagar depois
+    turbo: { rpm: [2000, 3400], spool: 0.5, fall: 0.15, coast: 0.8, whistle: [2500, 7000], wLevel: 0.0056, whoosh: 0.056, bov: 0.03, torque: 0.6, lp: 3000, lpPow: 0.9, phys: true,
+      whNat: { am: 0.5, fm: 0.008, h2: 0.08 },
+      flutter: { rate: [10.6, 13], bleed: 0.6, pFull: 0.9, pPow: 0.8, fJit: 0.1, jit: 0.15, first: 0.3, len: 2.2, rise: 0.4, tau: 0.42, dur: 0.07, att: 0.4,
+        glide: 0.3, f0: 640, fTau: 1.5, h2: 0.1, h3: 0.06, tone: 1, fm: 0.05, lead: 0.005, noise: 1.05, nz: [700, 3200], air: [0.85, 9000], nEnv: [0.01, 0.035],
+        bed: 0.6, airTau: 0.64, airRise: 0.02, spin: [1.0, 1.1, 0.42, 0.016, 1.6], whump: [250, 0.6], level: 0.4 } },
   },
+
   // Mercedes C63 AMG (W204): M156 6.2 V8 aspirado, virabrequim cruzado, ordem 1-5-4-2-6-3-7-8
   // (cilindros 1-4 na bancada direita, 5-8 na esquerda). Uma combustão a cada 90°, mas cada bancada
   // recebe pulsos desiguais (180-90-180-270°): é isso que faz o "borbulho" do V8. Escape duplo, uma
@@ -144,7 +166,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     this.n = pf.cyl; this.spacing = 720 / pf.cyl; this.fb = pf.bank;
     this.primary = pf.primary.map((m, k) => new Pipe(m, C_HOT, pf.primG, pf.primLp[0] - k * pf.primLp[1], fs));   // coletores
     this.bank = pf.banks.map(b => new Pipe(b[0], C_HOT, b[1], b[2], fs));                                   // bancadas / pares
-    this.bankDelay = new Delay(256); this.bankD = pf.bankD * fs;  // um lado chega um pouco depois
+    this.bankDelay = new Delay(256); this.bankD = Math.max(1, pf.bankD * fs);  // um lado chega um pouco depois
     this.main = pf.main && new Pipe(pf.main[0], pf.main[1], pf.main[2], pf.main[3], fs);                   // tubo até a traseira
     this.chamber = new Pipe(pf.chamber[0], pf.chamber[1], pf.chamber[2], pf.chamber[3], fs);                // câmara do abafador
     this.muff = new Biquad(); this.muffF = 0;
@@ -156,19 +178,41 @@ class EngineProcessor extends AudioWorkletProcessor {
     this.vt = 0; this.vtOn = false;
     if (pf.turbo) {
       const T = pf.turbo; this.boost = 0; this.shaft = 0; this.wPh = 0; this.wWob = 0; this.bovArmed = false; this.bov = 0;
+      if (T.whNat) { this.amN = 0; this.fmN2 = 0; this.amT = 1; this.fmT = 0; this.amV = 1; this.fmV = 0; this.amK = 1 - Math.exp(-1 / (0.008 * fs)); this.fmK = 1 - Math.exp(-1 / (0.04 * fs)); }
       this.kUp = 1 - Math.exp(-1 / (T.spool * fs)); this.kFall = 1 - Math.exp(-1 / (T.fall * fs)); this.kCoast = 1 - Math.exp(-1 / (T.coast * fs));
       this.turbLp = new Biquad().set('lp', T.lp, 0.6, fs); this.tlpF = T.lp;     // a turbina arredonda os pulsos
+      if (T.flutter) {   // flutter (surge do compressor): estado das rajadas
+        const F = T.flutter; this.flu = 0; this.fluT = 0; this.fluPh = 0; this.fluJ = 1; this.cT = -1; this.cA = 0; this.cF = 500; this.cDur = 0.045; this.tPh = 0; this.fluW = 0; this.fmN = 0; this.spinA = 0; this.spinT = 0; this.spinF0 = 6000; this.sPh = 0;
+        this.fluHp = new Biquad().set('hp', F.nz[0], 0.7, fs); this.fluLp = new Biquad().set('lp', F.nz[1], 0.7, fs); this.fluHh = new Biquad().set('hp', F.nz[1], 0.7, fs); this.fluHl = new Biquad().set('lp', F.air[1], 0.7, fs);
+        this.nE = 0; this.nA = 0; this.nAtt = 1 - Math.exp(-1 / (F.nEnv[0] * fs)); this.nDec = Math.exp(-1 / (F.nEnv[1] * fs)); this.fluLo = new Biquad().set('bp', F.whump[0], 1.2, fs);
+      }
       this.whooshF = new Biquad().set('bp', 1800, 0.8, fs); this.bovF = new Biquad().set('bp', 2600, 0.7, fs); this.bovH = new Biquad().set('hp', 700, 0.7, fs);
     }
     this.eq = pf.eq && pf.eq.map(e => new Biquad().set('bp', e[0], e[1], fs));
+    if (pf.roar) { this.roarF = pf.roar.bands.map(b => new Biquad().set('bp', b[0], b[1], fs)); this.roarE = 0; }
+    this.peq = pf.peq && pf.peq.map(e => new Biquad().set(e[3] || 'pk', e[0], e[1], fs, e[2]));
     if (pf.rasp) { this.raspF = new Biquad().set('bp', pf.rasp.f[0], pf.rasp.f[1], fs); this.raspH = new Biquad().set('hp', pf.rasp.hp, 0.7, fs); this.raspE = 0; }
     this.valve = new Biquad().set('bp', 4600, 2, fs); this.block = new Biquad().set('bp', 1150, 4, fs);
-    this.outLp = new Biquad().set('lp', pf.outLp || 7500, 0.7, fs); this.dc = new Biquad().set('hp', 24, 0.7, fs);
+    this.outLp = new Biquad().set('lp', pf.outLp || 7500, 0.7, fs);
+    this.popBody = pf.popBody && new Biquad().set('bp', pf.popBody[0], pf.popBody[1], fs);
+    if (pf.lim) {
+      this.limG = 1; this.limRel = 1 - Math.exp(-1 / (pf.lim.rel * fs));
+      if (pf.lim.la) {   // olha alguns ms à frente: o volume desce em rampa antes do pico chegar, sem cortes
+        const L = this.laL = Math.max(2, Math.round(pf.lim.la * fs));
+        this.laR = new Float32Array(L + 1).fill(1); this.laW = 0; this.laH = 1; this.laHn = 0;
+        this.laS = new Float32Array(L).fill(1); this.laSum = L; this.laBi = 0; this.laD = new Float32Array(L); this.laDi = 0;
+      }
+    } this.dc = new Biquad().set('hp', 24, 0.7, fs);
     this.lim = false; this.limCut = false; this.rL = 0; this.limH = 300;
     // estado por cilindro (posição na ordem de ignição)
     const nc = Math.max(6, pf.cyl);
     this.A = new Float32Array(nc); this.B = new Float32Array(nc); this.Cin = new Float32Array(nc);
     this.eA = new Float32Array(nc); this.eD = new Float32Array(nc); this.eT = new Float32Array(nc);
+    if (pf.edge) {   // frente de onda de cada pulso: a subida rápida da pressão que dá os agudos "limpos" (harmônicos) do escape
+      const E = pf.edge; this.eEr = new Float32Array(nc); this.eEd = new Float32Array(nc); this.eEA = new Float32Array(nc);
+      this.kEr = Math.exp(-1 / (E.tr * fs)); this.kEd = Math.exp(-1 / (E.td * fs));
+      this.edgeHp = [new Biquad().set('hp', E.hp, 0.7, fs), new Biquad().set('hp', E.hp, 0.7, fs)]; this.edgeLp = new Biquad().set('lp', E.lp, 0.7, fs);
+    }
     this.jit = new Float32Array(nc); this.phE = new Float32Array(nc).fill(719); this.phI = new Float32Array(nc).fill(719);
     this.crank = 0; this.rpmS = 900; this.loadS = 0; this.flap = 0; this.tPrev = 0;
     this.shiftT = 0; this.shiftN = 1; this.blipT = 0; this.pops = [];
@@ -186,13 +230,18 @@ class EngineProcessor extends AudioWorkletProcessor {
   // de agudos e graves e o tamanho da cauda — assim nenhum soa igual ao outro nem tem nota fixa.
   addPop(delay, a, kind) {
     const fs = this.fs, R = this.rand, lr = (lo, hi) => lo * Math.pow(hi / lo, R());   // sorteio logarítmico
-    const bang = kind === 'bang', T = (bang ? lr(0.002, 0.005) : lr(0.0006, 0.0022)) * fs;
+    const bang = kind === 'bang'; let T = (bang ? lr(0.002, 0.005) : lr(0.0006, 0.0022)) * fs;
     const b = 2.2 + R() * 2.3, tn = (bang ? lr(0.01, 0.035) : lr(0.003, 0.016)) * fs;
-    const thump = bang ? 0.9 + R() * 0.6 : (R() < 0.6 ? 0.3 + R() * 0.4 : 0), tb = lr(0.01, 0.035) * fs;
-    const hpF = lr(110, 550), lpF = lr(60, 200), crF = lr(1400, 4000);
+    let thump = bang ? 0.9 + R() * 0.6 : (R() < 0.6 ? 0.3 + R() * 0.4 : 0), tb = lr(0.01, 0.035) * fs;
+    let hpF = lr(110, 550), lpF = lr(60, 200), crF = lr(1400, 4000);
+    const X = this.pf && this.pf.popX;
+    if (X) {   // estouro "grosso": onda de pressão mais longa, baque mais forte e estalo sem o agudo fino
+      T *= X.T; hpF *= X.cr; crF *= X.cr; lpF *= X.lp; tb *= X.tb;
+      thump = Math.max(thump, X.th[0] + R() * X.th[1]); if (bang) thump *= X.bang;
+    }
     this.pops.push({ t: Math.round(delay * fs), a, T, sK: Math.exp(-b / T), sE: 1, nK: Math.exp(-1 / tn), nE: 1, cN: 0.6 + R() * 0.7,
       th: thump, bK: Math.exp(-1 / tb), bE: 1, hpA: 1 / (1 + TAU * hpF / fs), lpA: 1 - Math.exp(-TAU * lpF / fs), crA: 1 - Math.exp(-TAU * crF / fs), hx: 0, hy: 0, cl: 0, l1: 0, l2: 0,
-      send: R() * 0.15, life: Math.max(8 * T, 6 * tn, thump ? 6 * tb : 0), age: 0 });
+      cr: X ? X.crack : 1, thG: X ? X.thG : 6.5, send: R() * 0.15 * (X ? X.send : 1), life: Math.max(8 * T, 6 * tn, thump ? 6 * tb : 0), age: 0 });
   }
   // sequência de estouros ao tirar o pé / reduzir: grupos irregulares separados por silêncios,
   // misturando estalos secos, estalos duplos, "metralhadas" curtas e estouros graves
@@ -207,6 +256,16 @@ class EngineProcessor extends AudioWorkletProcessor {
     }
   }
   // um passo de áudio de todos os estouros ativos: devolve o som seco e guarda em popSend o que entra no tubo
+  // assobio do compressor com o jeito de um rotor de verdade: o volume oscila sem parar (turbulência na
+  // entrada) e a afinação balança de leve; um pouco do 2º harmônico. Devolve uma amostra de amplitude ~1.
+  whisStep(f) {
+    const N = this.pf.turbo.whNat, R = this.rand, fs = this.fs;
+    if (--this.amN <= 0) { this.amN = (0.015 + R() * 0.035) * fs; this.amT = 1 + (R() * 2 - 1) * N.am; }
+    if (--this.fmN2 <= 0) { this.fmN2 = (0.05 + R() * 0.1) * fs; this.fmT = (R() * 2 - 1) * N.fm; }
+    this.amV += (this.amT - this.amV) * this.amK; this.fmV += (this.fmT - this.fmV) * this.fmK;
+    this.wPh += f * (1 + this.fmV) / fs; this.wPh -= Math.floor(this.wPh);
+    return this.amV * (Math.sin(this.wPh * TAU) + N.h2 * Math.sin(2 * this.wPh * TAU + 1));
+  }
   popStep() {
     let popOut = 0, popSend = 0;
     for (let j = this.pops.length - 1; j >= 0; j--) {
@@ -215,8 +274,8 @@ class EngineProcessor extends AudioWorkletProcessor {
       const g = p.age++;
       let v = g < 8 * p.T ? p.a * (1 - g / p.T) * p.sE * 0.9 : 0; p.sE *= p.sK;
       const nz = this.rand() - 0.5, cr = nz * p.a * p.cN * p.nE; p.nE *= p.nK;
-      p.hy = p.hpA * (p.hy + cr - p.hx); p.hx = cr; p.cl += (p.hy - p.cl) * p.crA; v += p.cl * 1.3;   // estalo: ruído sem o grave mais baixo e sem o chiado fino
-      if (p.th) { p.l1 += (nz * p.a * p.th * p.bE - p.l1) * p.lpA; p.l2 += (p.l1 - p.l2) * p.lpA; p.bE *= p.bK; v += p.l2 * 6.5; }   // baque grave
+      p.hy = p.hpA * (p.hy + cr - p.hx); p.hx = cr; p.cl += (p.hy - p.cl) * p.crA; v += p.cl * 1.3 * p.cr;   // estalo: ruído sem o grave mais baixo e sem o chiado fino
+      if (p.th) { p.l1 += (nz * p.a * p.th * p.bE - p.l1) * p.lpA; p.l2 += (p.l1 - p.l2) * p.lpA; p.bE *= p.bK; v += p.l2 * p.thG; }   // baque grave
       popOut += v; popSend += v * p.send;
       if (g > p.life) this.pops.splice(j, 1);
     }
@@ -251,11 +310,27 @@ class EngineProcessor extends AudioWorkletProcessor {
       let boost = 0;
       if (pf.turbo) {
         const T = pf.turbo, tgt = load > 0.3 ? smooth(0.3, 0.9, load) * smooth(T.rpm[0], T.rpm[1], rpm) : 0;
-        this.boost += (tgt - this.boost) * (tgt > this.boost ? this.kUp : this.kFall);
-        const shT = Math.max(this.boost, 0.12 * rpm / pf.rpmRef);
-        this.shaft += (shT - this.shaft) * (shT > this.shaft ? this.kUp * 1.3 : this.kCoast);
-        if (this.boost > 0.35 && load > 0.5) this.bovArmed = true;
-        if (this.bovArmed && load < 0.2) { this.bovArmed = false; this.bov = Math.min(1, this.boost * 1.4); }   // válvula de alívio abre
+        if (T.phys) {   // o rotor acelera com a energia do escape; a pressão vem da rotação (~rotação²)
+          const shT = Math.max(tgt, 0.12 * rpm / pf.rpmRef);
+          this.shaft += (shT - this.shaft) * (shT > this.shaft ? this.kUp : this.kCoast);
+          const bt = load > 0.3 ? Math.min(1, this.shaft * this.shaft * 1.08) : 0;
+          this.boost += (bt - this.boost) * (bt > this.boost ? 0.02 : this.kFall);
+        } else {
+          this.boost += (tgt - this.boost) * (tgt > this.boost ? this.kUp : this.kFall);
+          const shT = Math.max(this.boost, 0.12 * rpm / pf.rpmRef);
+          this.shaft += (shT - this.shaft) * (shT > this.shaft ? this.kUp * 1.3 : this.kCoast);
+        }
+        if (this.boost > (T.flutter ? 0.1 : 0.35) && load > (T.flutter ? 0.35 : 0.5)) this.bovArmed = true;
+        if (this.bovArmed && load < 0.2) {   // tirou o pé com pressão: válvula de alívio / flutter
+          this.bovArmed = false; this.bov = Math.min(1, this.boost * 1.4);
+          if (T.flutter) {   // tudo no flutter depende de quanta pressão havia e de quão rápido o rotor girava
+            const F = T.flutter, R = this.rand, p = Math.min(1, this.boost / F.pFull);
+            this.fP = p; this.flu = Math.pow(p, F.pPow); this.fluT = 0; this.fluPh = 1 - F.first; this.fluW = this.flu;
+            this.fLen = F.len * (0.1 + 0.9 * Math.pow(p, 1.5)) * (0.9 + 0.2 * R()); this.fTau = F.tau * (0.25 + 0.75 * p); this.fRise = F.rise * p + 0.02;
+            this.fAirTau = F.airTau * (0.35 + 0.65 * p); this.fF0 = F.f0 * (0.55 + 0.45 * this.shaft) * (0.95 + 0.1 * R()); this.fRate = 0.93 + 0.14 * R();
+            this.spinA = this.shaft * this.shaft; this.spinT = 0; this.spinF0 = T.whistle[0] + (T.whistle[1] - T.whistle[0]) * this.shaft;
+          }
+        }
         boost = this.boost;
       }
       this.crank = (this.crank + rpm / 120 / fs * 720) % 720;     // graus no ciclo de 720°
@@ -266,13 +341,13 @@ class EngineProcessor extends AudioWorkletProcessor {
       const pr = (pf.prBase + pf.prTime * degPerSec) * (vt ? 1 - pf.vtec.sharp * vt : 1);   // tempo de subida do pulso (graus)
       const dphi = degPerSec / fs, kA = Math.exp(-dphi / (0.3 * pr)), kD = Math.exp(-dphi / (2.2 * pr)), kT = Math.exp(-dphi / (3.2 * pr));
       const turb = vt ? pf.turb + pf.vtec.turb * vt : pf.turb;          // VTEC: pulso mais áspero
-      let b0 = 0, b1 = 0, in0 = 0, in1 = 0, blockIn = 0, valveIn = 0;
+      let b0 = 0, b1 = 0, in0 = 0, in1 = 0, blockIn = 0, valveIn = 0, edg = 0;
       for (let k = 0; k < this.n; k++) {
         const th = k * this.spacing + this.jit[k] + (pf.imb ? pf.imb.deg[k] : 0);
         // escape: a válvula abre ~140° depois da combustão
         let ph = this.crank - th - 140; ph -= 720 * Math.floor(ph / 720);
         if (ph < this.phE[k]) {                                    // nova combustão neste cilindro
-          const lumpy = 0.05 + pf.lumpyIdle * (1 - smooth(pf.idle[0], pf.idle[1], rpm)) + 0.14 * (1 - smooth(0.05, 0.25, load)) * smooth(2000, 4000, rpm);   // lenta irregular e "borbulho" ao tirar o pé
+          const lumpy = (pf.cov ?? 0.05) + pf.lumpyIdle * (1 - smooth(pf.idle[0], pf.idle[1], rpm)) + 0.14 * (1 - smooth(0.05, 0.25, load)) * smooth(2000, 4000, rpm);   // lenta irregular e "borbulho" ao tirar o pé
           let a = (0.3 + 0.7 * Math.pow(load, 1.2)) * (1 - (pf.aRpm ?? 0.25) + (pf.aRpm ?? 0.25) * rpm / pf.rpmRef) * Math.max(0.3, 1 + this.gauss() * lumpy) * (1 + pf.idleBoost * (1 - smooth(pf.idle[0], pf.idle[1], rpm)));
           if (vt) a *= 1 + pf.vtec.amp * vt;
           if (pf.turbo) a *= 0.7 + pf.turbo.torque * boost;           // com pressão, cada combustão é mais forte
@@ -281,10 +356,12 @@ class EngineProcessor extends AudioWorkletProcessor {
           // pós-combustão no escape ao tirar o pé: estalos aleatórios junto com a abertura da válvula
           if (load < 0.12 && this.blipT <= 0 && this.rand() < pf.afterfire * smooth(2600, 6500, rpm)) this.addPop(this.rand() * 0.004, 0.12 + this.rand() * 0.35, this.rand() < 0.12 ? 'bang' : 'crack');
           this.A[k] = a; this.B[k] = (0.08 + 0.3 * load) * (fuelCut ? 0.4 : 1);
-          this.jit[k] = this.gauss() * (0.6 + 2.2 * (1 - smooth(900, 3000, rpm)));
+          if (pf.edge) { this.eEr[k] = 1; this.eEd[k] = 1; this.eEA[k] = Math.pow(a, pf.edge.p ?? 1) * Math.pow(rpm / pf.rpmRef, pf.edge.q ?? 0); }   // frente mais íngreme com mais pressão e giro
+          this.jit[k] = this.gauss() * ((pf.jitHi ?? 0.6) + 2.2 * (1 - smooth(900, 3000, rpm)));
           blockIn += a; this.eA[k] = 1; this.eD[k] = 1; this.eT[k] = 1;
         }
         this.phE[k] = ph;
+        if (pf.edge && this.eEd[k] > 1e-4) { const r = this.eEr[k] *= this.kEr, d = this.eEd[k] *= this.kEd; edg += this.eEA[k] * (1 - r) * d; }
         let x = 0;
         if (ph < 260) {
           const A = this.A[k], nz = this.rand() - 0.5;
@@ -319,6 +396,11 @@ class EngineProcessor extends AudioWorkletProcessor {
         const R = pf.rasp, fl = Math.abs(b0 + b1); this.raspE += (fl - this.raspE) * (fl > this.raspE ? R.att : R.rel);
         exh += this.raspF.run(this.raspH.run(this.rand() - 0.5)) * this.raspE * R.g * (R.base + (1 - R.base) * load) * smooth(R.rpm[0], R.rpm[1], rpm);
       }
+      if (pf.roar) {   // rugido: gás turbulento passando em cada pulso, em várias faixas
+        const R = pf.roar, fl = Math.abs(b0 + b1); this.roarE += (fl - this.roarE) * (fl > this.roarE ? R.att : R.rel);
+        const nz = this.rand() - 0.5; let rr = 0; for (let j = 0; j < this.roarF.length; j++) rr += this.roarF[j].run(nz) * R.bands[j][2];
+        exh += rr * this.roarE * R.g * (R.base + (1 - R.base) * load) * smooth(R.rpm[0], R.rpm[1], rpm);
+      }
       // estouros: a maior parte sai direto da ponteira (seco), um pouco passa pelo tubo
       const popOut = this.popStep(), popSend = this.popSend;
       exh += popSend;
@@ -331,20 +413,81 @@ class EngineProcessor extends AudioWorkletProcessor {
       // mecânico: tuchos/válvulas e bloco
       const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2 + (this.rand() - 0.5) * 0.02) * 0.05 * (0.3 + rpm / pf.rpmRef) * (1 + vt)
         + this.block.run(blockIn) * 0.12;
-      let y = rad * 1.0 + intake * pf.inGain + mech + popOut * 1.0;
+      let y = rad * 1.0 + intake * pf.inGain + mech + (pf.popPost ? 0 : popOut);
       if (pf.turbo) {
         const T = pf.turbo, sh = this.shaft;
         // assobio do compressor: tom que sobe com a rotação do eixo, com uma leve oscilação
-        this.wWob += ((this.rand() - 0.5) * 0.02 - this.wWob) * 0.001;
-        this.wPh += (T.whistle[0] + (T.whistle[1] - T.whistle[0]) * sh) * (1 + this.wWob) / fs; this.wPh -= Math.floor(this.wPh);
-        const wl = T.wLevel * sh * sh * (0.35 + 0.65 * Math.max(load, this.bov));
+        let wv = 0;
+        if (T.whNat) { if (!(this.spinA > 0)) wv = this.whisStep(T.whistle[0] + (T.whistle[1] - T.whistle[0]) * sh); }
+        else {
+          this.wWob += ((this.rand() - 0.5) * 0.02 - this.wWob) * 0.001;
+          this.wPh += (T.whistle[0] + (T.whistle[1] - T.whistle[0]) * sh) * (1 + this.wWob) / fs; this.wPh -= Math.floor(this.wPh); wv = Math.sin(this.wPh * TAU);
+        }
+        const wl = this.spinA > 0 ? 0 : T.wLevel * sh * sh * (0.35 + 0.65 * Math.max(load, this.bov));   // no flutter o assobio vira o da desaceleração
         const nz = this.rand() - 0.5;
-        y += Math.sin(this.wPh * TAU) * wl + this.whooshF.run(nz) * T.whoosh * (boost * (0.3 + 0.7 * load) + 0.1 * sh);
-        if (this.bov > 0.001) { y += this.bovF.run(this.bovH.run(nz)) * T.bov * this.bov; this.bov *= 0.99985; }   // "pssh" (~0,4 s)
+        y += wv * wl + this.whooshF.run(nz) * T.whoosh * (boost * (0.3 + 0.7 * load) + 0.1 * sh);
+        if (this.bov > 0.001) { y += this.bovF.run(this.bovH.run(nz)) * T.bov * this.bov; this.bov *= 0.99985; }
+      }
+      let fl = 0;
+      if (this.flu > 0) {
+        // FLUTTER (surge do compressor): com a borboleta fechada o ar pressurizado volta pelo compressor, que
+        // ainda gira; o fluxo vai e volta em ciclos regulares (~11 por segundo, ditados pelo volume da tubulação).
+        // Em cada ciclo o rotor "engasga" e solta uma nota curta (~45 ms) que escorrega para baixo (~15%) — o "tiu".
+        // A nota acompanha a rotação do turbo, que vai caindo; a força sobe nos primeiros ciclos e depois some.
+        const F = pf.turbo.flutter, t = this.fluT, R = this.rand; this.fluT += 1 / fs;
+        if (load > 0.4) this.flu *= 0.999;                       // pisou de novo: acaba
+        const pr = this.fP * Math.exp(-t / F.bleed);                 // pressão que ainda resta: com mais pressão o ciclo é mais lento
+        this.fluPh += (F.rate[0] + (F.rate[1] - F.rate[0]) * (1 - pr)) * this.fRate * this.fluJ / fs;
+        if (this.fluPh >= 1 && t < this.fLen) {
+          this.fluPh -= 1; this.fluJ = 1 + (R() - 0.5) * 2 * F.jit;
+          this.cA = this.flu * smooth(-0.02, this.fRise, t) * Math.exp(-t / this.fTau) * (0.8 + 0.4 * R());
+          this.cT = -F.lead; this.cDur = F.dur * (0.85 + 0.3 * R()); this.nA = 1; this.cF = this.fF0 * Math.exp(-t / F.fTau) * (1 + (R() - 0.5) * F.fJit);
+        }
+        if (this.cT < 0 && this.cT > -1) this.cT += 1 / fs;
+        else if (this.cT >= 0) {
+          const u = this.cT / this.cDur, w = u < F.att ? 0.5 - 0.5 * Math.cos(Math.PI * u / F.att) : 0.5 + 0.5 * Math.cos(Math.PI * (u - F.att) / (1 - F.att));
+          this.fmN += ((R() - 0.5) - this.fmN) * 0.02;              // a nota treme um pouco (fluxo turbulento)
+          this.tPh += this.cF * (1 + F.glide * (0.5 - u) + F.fm * this.fmN * 4) / fs; this.tPh -= Math.floor(this.tPh);
+          const tone = Math.sin(TAU * this.tPh) + F.h2 * Math.sin(2 * TAU * this.tPh) + F.h3 * Math.sin(3 * TAU * this.tPh);
+          fl = tone * F.tone * w * this.cA * F.level;
+          this.cT += 1 / fs; if (this.cT >= this.cDur) this.cT = -1;
+        }
+        // sopro de ar: contínuo enquanto dura o flutter, pulsando a cada ciclo (chega antes da nota: o "t" do "tchu")
+        this.nE += (this.nA - this.nE) * this.nAtt; this.nA *= this.nDec;
+        const tr = this.flu * smooth(-0.005, F.airRise, t) * Math.exp(-t / this.fAirTau) * (1 - smooth(this.fLen - 0.3, this.fLen, t)), z = R() - 0.5;
+        fl += (this.fluLp.run(this.fluHp.run(z)) * F.noise + this.fluHl.run(this.fluHh.run(z)) * F.air[0]) * tr * (F.bed + this.nE) * F.level;
+        if (this.fluW > 0.001) { fl += this.fluLo.run(R() - 0.5) * this.fluW * F.whump[1] * F.level; this.fluW *= this.fluWk || (this.fluWk = Math.exp(-1 / (0.03 * fs))); }
+        if ((t >= this.fLen && this.cT === -1) || this.flu < 0.005) this.flu = 0;
+      }
+      if (this.spinA > 0) {   // o rotor do turbo perdendo rotação: o assobio segura um instante e desce
+        const F = pf.turbo.flutter, st = this.spinT, k = Math.exp(-Math.max(0, st - F.spin[0]) / F.spin[1]); this.spinT += 1 / fs;
+        let sv;
+        if (pf.turbo.whNat) sv = this.whisStep(this.spinF0 * (F.spin[2] + (1 - F.spin[2]) * k));
+        else { this.sPh += this.spinF0 * (F.spin[2] + (1 - F.spin[2]) * k) / fs; this.sPh -= Math.floor(this.sPh); sv = Math.sin(TAU * this.sPh); }
+        fl += sv * F.spin[3] * this.spinA * Math.exp(-st / F.spin[4]) * smooth(0, 0.03, st) * F.level;
+        if (st > 4 || load > 0.4) this.spinA = 0;
       }
       if (this.eq) { let yq = y; for (let j = 0; j < this.eq.length; j++) yq += this.eq[j].run(y) * pf.eq[j][2]; y = yq; }   // ressonâncias do abafador/ponteiras
-      y = this.dc.run(this.outLp.run(y));
-      y = Math.tanh(y * 0.9);                                      // só uma proteção suave, sem distorcer
+      if (this.peq) for (let j = 0; j < this.peq.length; j++) y = this.peq[j].run(y);
+      if (pf.edge) fl += this.edgeLp.run(this.edgeHp[1].run(this.edgeHp[0].run(edg))) * pf.edge.g * (pf.shift.manual ? 1 : shiftG);
+      if (pf.popPost) y += (popOut + (this.popBody ? this.popBody.run(popOut) * pf.popBody[2] : 0)) * pf.popPost;   // corpo do estouro (~600 Hz)
+      y = this.dc.run(this.outLp.run(y)) + fl;
+      if (pf.lim) {   // limitador: nos picos abaixa o volume por um instante (sem deformar a onda)
+        const T = pf.lim.thr / pf.gain, ay = Math.abs(y), gt = ay > T ? T / ay : 1;
+        if (this.laL) {
+          const L = this.laL; this.laR[this.laW] = gt; this.laW = this.laW === L ? 0 : this.laW + 1;
+          if (gt <= this.laH) { this.laH = gt; this.laHn = L + 1; }               // menor ganho pedido na janela
+          else if (--this.laHn <= 0) { let m = 1; for (let j = 0; j <= L; j++) if (this.laR[j] < m) m = this.laR[j]; this.laH = m; this.laHn = L + 1; }
+          const h = this.laH; this.limG = h < this.limG ? h : this.limG + (h - this.limG) * this.limRel;
+          this.laSum += this.limG - this.laS[this.laBi]; this.laS[this.laBi] = this.limG; this.laBi = this.laBi + 1 === L ? 0 : this.laBi + 1;
+          const d = this.laD[this.laDi]; this.laD[this.laDi] = y; this.laDi = this.laDi + 1 === L ? 0 : this.laDi + 1;
+          y = d * Math.min(1, this.laSum / L);
+        } else {
+          if (gt < this.limG) this.limG = gt; else this.limG += (1 - this.limG) * this.limRel;
+          y *= this.limG;
+        }
+      }
+      const D = pf.drive || 1; y = Math.tanh(y * 0.9 * D) / D;     // só uma proteção suave, sem distorcer
       out[i] = y * vol * pf.gain;
     }
     for (let ch = 1; ch < outputs[0].length; ch++) outputs[0][ch].set(out);
