@@ -35,8 +35,10 @@ export const SPEC_C63 = {
   mu: 1.1, muRear: 1.0, bF: 8, bR: 9.5, c: 1.6,
   power: 188000, fLow: 12800, drag: 0.45, roll: 16,
   steerMax: 0.6, steerRate: 5.2, steerBack: 8,
-  gears: [14, 21, 28, 35, 43, 51, 60], hl: 2.3, hw: 0.95,
-  drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 700, down: 3300, shiftT: 0.1, wheelR: 0.34,
+  gears: [17, 26, 36, 46, 56, 65, 75], hl: 2.3, hw: 0.95,
+  drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 720, down: 3300, shiftT: 0.1, wheelR: 0.34,
+  rpmK: 6,                                            // motor grande e pesado: o giro responde mais devagar
+  nLim: 3900,                                         // em ponto morto (parado na largada) a injeção segura em ~4.000 rpm
 };
 // "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
 // (menos aderência no pico, mas quase não perdem força de lado: o drift fica mais fácil de segurar)
@@ -83,7 +85,8 @@ export class Car {
     const auto = clamp(vf, -0.7, 0.7) * this.assist * clamp(spd / 6, 0, 1);
     this.delta = clamp(this.steer * dmax + auto * (1 - Math.abs(this.steer) * 0.5), -0.75, 0.75);
     const delta = this.delta;
-    this.thr += clamp((locked ? 0 : inp.gas) - this.thr, -10 * dt, 6 * dt);
+    this.neutral = locked && !!S.nLim;                // na contagem: ponto morto, dá para acelerar parado
+    this.thr += clamp((locked && !this.neutral ? 0 : inp.gas) - this.thr, -10 * dt, 6 * dt);
     this.brk = locked ? 1 : inp.brake;
     const hb = !locked && inp.hb && spd > 0.5;
     // cargas (transferência longitudinal)
@@ -165,7 +168,10 @@ export class Car {
     const base = this.gear === -1 ? S.rpmLo + Math.abs(vx) / 8 * span * 0.55 : S.rpmLo + v / S.gears[this.gear - 1] * span;
     this.blipT = Math.max(0, (this.blipT || 0) - dt); this.shiftCut = Math.max(0, this.shiftCut - dt);
     const tgtRpm = clamp(Math.max(base + this.spin * span * 0.486 + (this.blipT > 0 ? span * 0.125 : 0), S.idle + this.thr * 1500), S.idle - 50, S.rpmHi + 100);
-    this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * 10);
+    if (this.neutral) {   // parado acelerando: sobe rápido até o corte e desce devagar (volante pesado)
+      const nt = S.idle + this.thr * (S.nLim + 150 - S.idle);
+      this.rpm += (nt - this.rpm) * Math.min(1, dt * (nt > this.rpm ? 14 : 2.2)); this.rpm = Math.min(this.rpm, S.nLim + 60);
+    } else this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * (S.rpmK || 10));
     if (this.thr < 0.1 && this.rpm > S.rpmHi * 0.8 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
     this.pop = Math.max(0, this.pop - dt);
     this.wheelSpin += (vx + this.spin * 25) / S.wheelR * dt;     // rodas de tração

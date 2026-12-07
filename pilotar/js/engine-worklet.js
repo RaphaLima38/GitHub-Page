@@ -99,20 +99,7 @@ const PROFILES = {
   // (cilindros 1-4 na bancada direita, 5-8 na esquerda). Uma combustão a cada 90°, mas cada bancada
   // recebe pulsos desiguais (180-90-180-270°): é isso que faz o "borbulho" do V8. Escape duplo, uma
   // linha por bancada até as 4 saídas, sem juntar; escape aberto com muito estalo ao tirar o pé.
-  c63: {
-    cyl: 8, bank: [0, 1, 0, 0, 1, 0, 1, 1], primary: [0.5, 0.56, 0.47, 0.53, 0.6, 0.5, 0.55, 0.48], primG: -0.35, primLp: [2800, 80],
-    banks: [[1.7, -0.3, 2200], [1.9, -0.3, 2100]], bankD: 0.0012, bankMix: 0.68, main: null,
-    chamber: [0.18, 450, 0.4, 1600], bypHp: 140, tail: [0.3, 420, -0.35, 2600],
-    runner: [[0.35, 0.5, 2600], [0.37, 0.5, 2500]], box: [[380, 1.1], [1250, 2]], inLp: 3500,
-    limit: 7200, limDrop: 6000, limRise: [8500, 3000], limH: [180, 200],
-    rpmRef: 7200, idle: [650, 2400], lumpyIdle: 0.16, idleBoost: 0.2, dyn: [0.15, 0.5],
-    flapLoad: [0.3, 0.7], flapRpm: [2000, 3500], muff: [700, 2400, 0.12], bypMix: 0.85,
-    inRpm: [3000, 7000], inGain: 1.1, afterfire: 0.05, popScale: 1.25,
-    shift: { dur: 0.1, depth: 0.6, manual: false, pop: true }, vtec: null, gain: 0.72,
-    prBase: 7, prTime: 0.0003, turb: 0.9, rad: 2,
-    bass: [170, 1, 12], eq: [[250, 1.1, -0.55], [1250, 1.6, 1.2]],   // canos largos (4 saídas de 3"): irradiam muito grave
-    imb: { amp: [1, 0.92, 1.08, 0.95, 1.05, 0.9, 1.1, 0.97], deg: [0, 2, -1.5, 1, -2, 1.5, -1, 2.5] },
-  },
+
 };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -150,8 +137,6 @@ class EngineProcessor extends AudioWorkletProcessor {
       this.turbLp = new Biquad().set('lp', T.lp, 0.6, fs);                       // a turbina arredonda os pulsos
       this.whooshF = new Biquad().set('bp', 1800, 0.8, fs); this.bovF = new Biquad().set('bp', 2600, 0.7, fs); this.bovH = new Biquad().set('hp', 700, 0.7, fs);
     }
-    if (pf.bass) { this.bassF = new Biquad().set('lp', pf.bass[0], 0.7, fs); this.rumF = new Biquad().set('bp', 100, 0.6, fs); this.rumL = new Biquad().set('lp', 150, 0.7, fs); }
-    if (pf.eq) this.eqF = pf.eq.map(e => new Biquad().set('bp', e[0], e[1], fs));   // equalização fina do microfone
     this.valve = new Biquad().set('bp', 4600, 2, fs); this.block = new Biquad().set('bp', 1150, 4, fs);
     this.outLp = new Biquad().set('lp', 7500, 0.7, fs); this.dc = new Biquad().set('hp', 24, 0.7, fs);
     this.lim = false; this.limCut = false; this.rL = 0; this.limH = 300;
@@ -194,6 +179,22 @@ class EngineProcessor extends AudioWorkletProcessor {
       else { this.addPop(t, a * 0.85, 'crack'); if (R() < 0.3) this.addPop(t + 0.002 + R() * 0.007, a * (0.4 + R() * 0.4), 'crack'); }
       t += R() < 0.2 ? 0.12 + R() * 0.13 : 0.015 + -Math.log(1 - R() * 0.99) * 0.05;
     }
+  }
+  // um passo de áudio de todos os estouros ativos: devolve o som seco e guarda em popSend o que entra no tubo
+  popStep() {
+    let popOut = 0, popSend = 0;
+    for (let j = this.pops.length - 1; j >= 0; j--) {
+      const p = this.pops[j];
+      if (p.t > 0) { p.t--; continue; }
+      const g = p.age++;
+      let v = g < 8 * p.T ? p.a * (1 - g / p.T) * p.sE * 0.9 : 0; p.sE *= p.sK;
+      const nz = this.rand() - 0.5, cr = nz * p.a * p.cN * p.nE; p.nE *= p.nK;
+      p.hy = p.hpA * (p.hy + cr - p.hx); p.hx = cr; p.cl += (p.hy - p.cl) * p.crA; v += p.cl * 1.3;   // estalo: ruído sem o grave mais baixo e sem o chiado fino
+      if (p.th) { p.l1 += (nz * p.a * p.th * p.bE - p.l1) * p.lpA; p.l2 += (p.l1 - p.l2) * p.lpA; p.bE *= p.bK; v += p.l2 * 6.5; }   // baque grave
+      popOut += v; popSend += v * p.send;
+      if (g > p.life) this.pops.splice(j, 1);
+    }
+    this.popSend = popSend; return popOut;
   }
   process(_, outputs, P) {
     if (this.dead) return false;
@@ -244,7 +245,7 @@ class EngineProcessor extends AudioWorkletProcessor {
         let ph = this.crank - th - 140; ph -= 720 * Math.floor(ph / 720);
         if (ph < this.phE[k]) {                                    // nova combustão neste cilindro
           const lumpy = 0.05 + pf.lumpyIdle * (1 - smooth(pf.idle[0], pf.idle[1], rpm)) + 0.14 * (1 - smooth(0.05, 0.25, load)) * smooth(2000, 4000, rpm);   // lenta irregular e "borbulho" ao tirar o pé
-          let a = (pf.dyn ? (pf.dyn[0] + (1 - pf.dyn[0]) * Math.pow(load, 1.2)) * (1 - pf.dyn[1] + pf.dyn[1] * rpm / pf.rpmRef) : (0.3 + 0.7 * Math.pow(load, 1.2)) * (0.75 + 0.25 * rpm / pf.rpmRef)) * Math.max(0.3, 1 + this.gauss() * lumpy) * (1 + pf.idleBoost * (1 - smooth(pf.idle[0], pf.idle[1], rpm)));
+          let a = (0.3 + 0.7 * Math.pow(load, 1.2)) * (0.75 + 0.25 * rpm / pf.rpmRef) * Math.max(0.3, 1 + this.gauss() * lumpy) * (1 + pf.idleBoost * (1 - smooth(pf.idle[0], pf.idle[1], rpm)));
           if (vt) a *= 1 + pf.vtec.amp * vt;
           if (pf.turbo) a *= 0.7 + pf.turbo.torque * boost;           // com pressão, cada combustão é mais forte
           if (pf.imb) a *= pf.imb.amp[k];                             // cada cilindro queima um pouco diferente (ronco mais grosso)
@@ -274,7 +275,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       // bancadas -> cruzamento -> abafador -> ponteira
       const B0 = this.bank[0].run(b0), B1r = this.bank[1].run(b1);
       this.bankDelay.push(B1r); const B1 = this.bankDelay.tap(this.bankD);
-      let sum = pf.bankMix ? B0 * pf.bankMix + B1 * (1 - pf.bankMix) : (B0 + B1) * 0.5;   // V8 cruzado: cada lado do carro ouve mais uma bancada
+      let sum = (B0 + B1) * 0.5;
       if (pf.turbo) sum = this.turbLp.run(sum);
       if (this.main) sum = this.main.run(sum);
       const flapT = smooth(pf.flapLoad[0], pf.flapLoad[1], Math.max(load, this.loadS)) * smooth(pf.flapRpm[0], pf.flapRpm[1], rpm);
@@ -283,20 +284,8 @@ class EngineProcessor extends AudioWorkletProcessor {
       if (Math.abs(fc - this.muffF) > 15) { this.muff.set('lp', fc, 0.62, fs); this.muffF = fc; }
       const ch = this.chamber.run(sum);
       let exh = this.muff.run(ch) + this.byp.run(sum) * this.flap * pf.bypMix;
-      if (pf.bass) exh += this.bassF.run(sum) * pf.bass[1] * (0.4 + 0.6 * load);   // tubos largos irradiam muito grave
       // estouros: a maior parte sai direto da ponteira (seco), um pouco passa pelo tubo
-      let popOut = 0, popSend = 0;
-      for (let j = this.pops.length - 1; j >= 0; j--) {
-        const p = this.pops[j];
-        if (p.t > 0) { p.t--; continue; }
-        const g = p.age++;
-        let v = g < 8 * p.T ? p.a * (1 - g / p.T) * p.sE * 0.9 : 0; p.sE *= p.sK;
-        const nz = this.rand() - 0.5, cr = nz * p.a * p.cN * p.nE; p.nE *= p.nK;
-        p.hy = p.hpA * (p.hy + cr - p.hx); p.hx = cr; p.cl += (p.hy - p.cl) * p.crA; v += p.cl * 1.3;   // estalo: ruído sem o grave mais baixo e sem o chiado fino
-        if (p.th) { p.l1 += (nz * p.a * p.th * p.bE - p.l1) * p.lpA; p.l2 += (p.l1 - p.l2) * p.lpA; p.bE *= p.bK; v += p.l2 * 6.5; }   // baque grave
-        popOut += v; popSend += v * p.send;
-        if (g > p.life) this.pops.splice(j, 1);
-      }
+      const popOut = this.popStep(), popSend = this.popSend;
       exh += popSend;
       const t = this.tail.run(exh);
       const rad = t + pf.rad * (t - this.tPrev); this.tPrev = t;     // irradiação na boca do tubo (realça agudos)
@@ -308,8 +297,6 @@ class EngineProcessor extends AudioWorkletProcessor {
       const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2 + (this.rand() - 0.5) * 0.02) * 0.05 * (0.3 + rpm / pf.rpmRef) * (1 + vt)
         + this.block.run(blockIn) * 0.12;
       let y = rad * 1.0 + intake * pf.inGain + mech + popOut * 1.0;
-      if (pf.bass) y += this.rumL.run(this.rumF.run(this.rand() - 0.5)) * pf.bass[2] * (0.25 + 0.75 * load) * rpm / pf.rpmRef;   // ronco turbulento do gás
-      if (pf.eq) for (let j = 0; j < pf.eq.length; j++) y += this.eqF[j].run(rad) * pf.eq[j][2];
       if (pf.turbo) {
         const T = pf.turbo, sh = this.shaft;
         // assobio do compressor: tom que sobe com a rotação do eixo, com uma leve oscilação
@@ -329,6 +316,174 @@ class EngineProcessor extends AudioWorkletProcessor {
   }
 }
 registerProcessor('boxer-six', EngineProcessor);
+
+// ---------------------------------------------------------------- V8 de virabrequim cruzado
+// Mercedes-AMG M156 6.2 (C63 AMG W204). No ciclo todo as 8 combustões são regulares (a cada 90°),
+// mas, com o virabrequim cruzado, em CADA bancada elas chegam desiguais (180°, 270°, 180°, 90°).
+// Cada bancada tem o próprio escape, e os dois lados têm comprimentos diferentes até a traseira:
+// o microfone atrás do carro ouve essas batidas desiguais. Por isso o que domina são as
+// meias-ordens (1,5ª e 2,5ª ordem do giro), e não a frequência de explosão (4ª ordem): o V8 soa
+// grave, "lento" e pesado, com o borbulho típico. Medido na gravação do escape da C63:
+// a 3.600 rpm as linhas mais fortes estão em 90, 120 e 150 Hz (1,5ª, 2ª e 2,5ª ordem), e a 4ª
+// ordem (240 Hz) fica uns 15 dB abaixo.
+// Camadas: pulso de cada cilindro (abertura da válvula + empurrão do pistão, com variação de
+// combustão a combustão) → coletor de cada cilindro → tubo da bancada → caminho até a traseira →
+// ressonador grave + abafador → ponteiras (esquerda e direita separadas) → microfone; mais o
+// ronco turbulento do gás em cada saída, o grave dos tubos largos, a admissão, o mecânico,
+// os estalos do escape, o corte do câmbio e o limitador.
+const V8_PROFILES = {
+  c63: {
+    bank: [1, 0, 1, 0, 0, 1, 0, 1],                          // ordem 1-5-4-8-6-3-7-2 (1 a 4 de um lado, 5 a 8 do outro)
+    header: [0.5, 0.46, 0.55, 0.49, 0.52, 0.57, 0.45, 0.53],  // coletores (m)
+    runner: [0.35, 0.92, 0.58, 0.74, 0.44, 0.86, 0.62, 0.4],
+    gapAmp: [0.4, 1, 1.5], nl: 1,                                  // força do pulso se o vizinho de bancada descarregou 90°, 180° ou 270° antes (contrapressão)    // distância de cada cilindro até a junção (coletor de fábrica, desigual)
+    imb: { amp: [1, 0.86, 1.12, 0.94, 1.08, 0.84, 1.15, 0.96], deg: [0, 2.5, -1.5, 1, -2.5, 1.5, -1, 3] },
+    pipe: [1.12, 1.25], pipeG: -0.4, pipeLp: 700,            // tubo de cada bancada: ressoa em ~80-90 Hz
+    trans: [0.6, 1.9],                                       // caminho extra até a traseira (um lado dá a volta mais longa)
+    helm: [[118, 0.8], [104, 0.8]], helmG: 1.1,                // ressonador grave de cada lado
+    muff: [110, 1500, 0.05],                                 // abafador: corte (Hz) base, + pé no fundo, + por rpm
+    tail: [0.3, 0.34], rad: 1.1, mic: [1, 0.5, 0.0006],     // ponteiras; microfone: ganho dos lados e atraso do lado de lá
+    overrun: 0.3, noise: [9, [460, 1, 0.8], [1250, 0.9, 1], [2600, 1.1, 0.5]], rumble: 5, intake: 0.22,   // ronco turbulento: faixas (Hz, Q, peso)
+    rpmRef: 7200, idle: [680, 2300], limit: 7200, limDrop: 4200, limRise: [6500, 2000], limH: [260, 220],
+    nLim: 3900, nBounce: [8, 3],                              // parado em ponto morto o M156 segura o giro em ~4.000 (como no vídeo)
+    eq: [[400, 1.4, 1], [1250, 1.5, 1.9]],
+    afterfire: 0.01, popScale: 1.2, shift: { dur: 0.1, depth: 0.7 }, pre: 0.2, gain: 0.15,
+  },
+};
+
+class V8Processor extends AudioWorkletProcessor {
+  static get parameterDescriptors() { return EngineProcessor.parameterDescriptors; }
+  constructor(opts) {
+    super();
+    const fs = this.fs = sampleRate, po = (opts && opts.processorOptions) || {}, C_HOT = 530;
+    let s = ((po.seed || 1) * 9301 + 49297) | 0 || 1; this.rand = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
+    this.gauss = () => (this.rand() + this.rand() + this.rand() - 1.5) * 1.41;
+    const pf = this.pf = V8_PROFILES[po.profile] || V8_PROFILES.c63;
+    this.hdr = pf.header.map((m, k) => new Pipe(m, C_HOT, -0.28, 2600 - k * 60, fs));
+    this.run = pf.runner.map(m => ({ d: new Delay(Math.ceil(m / C_HOT * fs) + 8), t: Math.max(2, m / C_HOT * fs) }));   // cada pulso chega à junção num tempo diferente
+    this.side = [0, 1].map(b => {
+      const tD = Math.max(2, pf.trans[b] / C_HOT * fs);
+      return { pipe: new Pipe(pf.pipe[b], C_HOT, pf.pipeG, pf.pipeLp, fs), d: new Delay(Math.ceil(tD) + 8), e: new Delay(Math.ceil(tD) + 8), tD,
+        helm: new Biquad().set('bp', pf.helm[b][0], pf.helm[b][1], fs), m1: new Biquad(), m2: new Biquad(), mF: 0,
+        tail: new Pipe(pf.tail[b], 420, -0.35, 2400, fs), prev: 0, env: 0,
+        nz: pf.noise.slice(1).map(n => new Biquad().set('bp', n[0], n[1], fs)) };
+    });
+    this.micD = new Delay(Math.ceil(pf.mic[2] * fs) + 8); this.micT = Math.max(2, pf.mic[2] * fs);
+    this.rumB = new Biquad().set('bp', 95, 0.7, fs); this.rumL = new Biquad().set('lp', 160, 0.7, fs);
+    this.inBox = [new Biquad().set('bp', 320, 1.2, fs), new Biquad().set('bp', 760, 1.6, fs)]; this.inLp = new Biquad().set('lp', 2200, 0.7, fs);
+    this.valve = new Biquad().set('bp', 4300, 2, fs); this.block = new Biquad().set('bp', 1050, 4, fs);
+    this.outLp = new Biquad().set('lp', 9000, 0.7, fs); this.dc = new Biquad().set('hp', 36, 0.7, fs);
+    this.eq = pf.eq.map(e => new Biquad().set('bp', e[0], e[1], fs));
+    // intervalo até a combustão anterior da mesma bancada (90°, 180° ou 270° no V8 cruzado)
+    this.gapK = pf.bank.map((b, k) => { let j = 1; while (pf.bank[(k - j + 8) % 8] !== b) j++; return pf.gapAmp[Math.min(2, j - 1)]; });
+    this.A = new Float32Array(8); this.B = new Float32Array(8); this.Cin = new Float32Array(8); this.jit = new Float32Array(8);
+    this.phE = new Float32Array(8).fill(719); this.phI = new Float32Array(8).fill(719);
+    this.crank = 0; this.rpmS = 700; this.loadS = 0; this.lim = false; this.limCut = false; this.rL = 0; this.limH = 300; this.flowS = 0;
+    this.shiftT = 0; this.shiftN = 1; this.blipT = 0; this.pops = []; this.popSend = 0; this.neutral = false; this.nPh = 0; this.nF = 9; this.nCut = false;
+    this.port.onmessage = e => {
+      if (e.data.stop) { this.dead = true; return; }
+      const d = e.data;
+      if ('neutral' in d) this.neutral = !!d.neutral;
+      if (d.pop) this.popBurst(d.pop * pf.popScale);
+      if (d.shift) { this.shiftN = this.shiftT = Math.round(pf.shift.dur * fs); this.addPop(0.008 + this.rand() * 0.01, 0.45 + this.rand() * 0.2, 'crack'); }
+      if (d.blip) this.blipT = Math.round(0.16 * fs);
+    };
+  }
+  process(_, outputs, P) {
+    if (this.dead) return false;
+    const out = outputs[0][0]; if (!out) return true;
+    const fs = this.fs, N = out.length, vol = P.volume[0], rpmT = P.rpm[0], loadT = P.load[0], pf = this.pf, LIMIT = pf.limit, S = this.side;
+    for (let i = 0; i < N; i++) {
+      this.rpmS += (rpmT - this.rpmS) * 0.003;
+      this.loadS += (loadT - this.loadS) * 0.002;
+      let load = this.loadS, shiftG = 1;
+      if (this.blipT > 0) { this.blipT--; load = Math.max(load, 0.85); }
+      if (this.shiftT > 0) { this.shiftT--; shiftG = 1 - pf.shift.depth * Math.sin(Math.PI * (1 - this.shiftT / this.shiftN)); }   // corte de ignição na troca
+      // limitador: a injeção corta, o motor (pesado) cai algumas centenas de rpm, volta e corta de novo
+      let rpm = Math.max(300, this.rpmS);
+      if (!this.lim && this.rpmS >= LIMIT - 20 && load > 0.5) { this.lim = true; this.rL = this.rpmS; this.limCut = true; this.limH = pf.limH[0] + this.rand() * pf.limH[1]; }
+      if (this.lim) {
+        if (this.rpmS < LIMIT - 500 || load < 0.35) this.lim = false;
+        else {
+          if (this.limCut) { this.rL -= pf.limDrop / fs; if (this.rL <= LIMIT - this.limH) this.limCut = false; }
+          else { this.rL += (pf.limRise[0] + pf.limRise[1] * this.rand()) / fs; if (this.rL >= LIMIT + 30) { this.limCut = true; this.limH = pf.limH[0] + this.rand() * pf.limH[1]; if (this.rand() < 0.5) this.addPop(0.01 + this.rand() * 0.02, 0.2 + this.rand() * 0.3, 'crack'); } }
+          rpm = this.rL;
+        }
+      }
+      let fuelCut = this.lim && this.limCut;
+      // limitador de ponto morto: a borboleta fecha e a injeção corta aos pedaços; o giro "quica" ~8-11 vezes por segundo
+      if (this.neutral && this.rpmS >= pf.nLim - 120 && load > 0.4) {
+        const p0 = this.nPh; this.nPh += this.nF / fs;
+        if (this.nPh >= 1) { this.nPh -= 1; this.nF = pf.nBounce[0] + this.rand() * pf.nBounce[1]; }
+        const w = Math.sin(TAU * this.nPh);
+        rpm = pf.nLim - 160 + 130 * w; load = 0.2 + 0.25 * Math.max(0, w);
+        if (p0 < 0.5 && this.nPh >= 0.5) { this.nCut = this.rand() < 0.75; if (this.nCut && this.rand() < 0.45) this.addPop(this.rand() * 0.01, 0.15 + this.rand() * 0.3, 'crack'); }
+        fuelCut = this.nCut && w < -0.2;
+      }
+      this.crank = (this.crank + rpm / 120 / fs * 720) % 720;
+      const idleK = 1 - smooth(pf.idle[0], pf.idle[1], rpm);
+      let b0 = 0, b1 = 0, f0 = 0, f1 = 0, inS = 0, valveIn = 0, blockIn = 0;
+      for (let k = 0; k < 8; k++) {
+        const th = k * 90 + this.jit[k] + pf.imb.deg[k];
+        let ph = this.crank - th - 140; ph -= 720 * Math.floor(ph / 720);   // válvula de escape abre ~140° depois da combustão
+        if (ph < this.phE[k]) {
+          const vary = 0.05 + 0.22 * idleK + 0.12 * (1 - smooth(0.05, 0.3, load)) * smooth(1800, 4000, rpm);
+          let a = (0.2 + 0.8 * Math.pow(load, 1.3)) * (0.45 + 0.55 * rpm / pf.rpmRef) * Math.max(0.25, 1 + this.gauss() * vary) * pf.imb.amp[k] * this.gapK[k];
+          if (fuelCut) a *= 0.04;
+          if (load < 0.12 && this.blipT <= 0 && this.rand() < pf.afterfire * smooth(2600, 6000, rpm)) this.addPop(this.rand() * 0.004, 0.12 + this.rand() * 0.35, this.rand() < 0.15 ? 'bang' : 'crack');
+          this.A[k] = a; this.B[k] = (0.1 + 0.2 * load) * (fuelCut ? 0.5 : 1) * this.gapK[k];
+          this.jit[k] = this.gauss() * (0.5 + 2.5 * idleK);
+          blockIn += a;
+        }
+        this.phE[k] = ph;
+        let x = 0;
+        if (ph < 240) {
+          const u = ph / 240;
+          x = (this.A[k] * (1 - Math.exp(-u * 28)) * Math.exp(-u * 5) + this.B[k] * Math.sin(Math.PI * u)) * shiftG;   // blowdown + pistão
+        }
+        const R = this.run[k]; R.d.push(this.hdr[k].run(x)); const y = R.d.tap(R.t);
+        if (pf.bank[k]) { b1 += y; f1 += x; } else { b0 += y; f0 += x; }
+        let pi = this.crank - th - 345; pi -= 720 * Math.floor(pi / 720);    // admissão
+        if (pi < this.phI[k]) { this.Cin[k] = (0.15 + 0.85 * load) * Math.pow(rpm / pf.rpmRef, 1.2); valveIn += 1; }
+        this.phI[k] = pi;
+        if (pi < 240) { const u = pi / 240; inS -= this.Cin[k] * 4 * u * (1 - u); }
+      }
+      const popOut = this.popStep(), send = this.popSend;
+      // escape esquerdo e direito, cada um até a sua ponteira
+      // ronco do gás: forte com o pé no fundo em giro alto; ao tirar o pé, o borbulho do ar passando pelo escape quente
+      const nAmt = 0.003 + 0.9 * Math.pow(load, 1.8) * (0.35 + 0.65 * rpm / pf.rpmRef) + pf.overrun * (1 - smooth(0.05, 0.2, load)) * smooth(1800, 4500, rpm);
+      let mic = 0;
+      for (let sd = 0; sd < 2; sd++) {
+        const C = S[sd], p0 = C.pipe.run((sd ? b1 : b0) + send * 0.5), p = p0 + pf.nl * p0 * p0;   // onda forte no tubo não é linear: as batidas se misturam (2ª ordem)
+        C.d.push(p); C.e.push(sd ? f1 : f0);
+        const q = C.d.tap(C.tD), fq = Math.abs(C.e.tap(C.tD));
+        const fc = pf.muff[0] + pf.muff[1] * load * load + rpm * pf.muff[2];   // o abafador só "abre" com muito gás passando
+        if (Math.abs(fc - C.mF) > 12) { C.m1.set('lp', fc, 0.6, fs); C.m2.set('lp', fc * 1.6, 0.7, fs); C.mF = fc; }
+        const t = C.tail.run(C.m2.run(C.m1.run(q)) + C.helm.run(q) * pf.helmG);
+        const r = t + pf.rad * (t - C.prev); C.prev = t;
+        C.env += (fq - C.env) * (fq > C.env ? 0.05 : 0.004);              // gás saindo: ronco turbulento junto com cada pulso
+        const nz = this.rand() - 0.5;
+        let nb = 0; for (let j = 0; j < C.nz.length; j++) nb += C.nz[j].run(nz) * pf.noise[j + 1][2];
+        const o = r + nb * C.env * pf.noise[0] * nAmt;
+        if (sd === 0) mic += o * pf.mic[0]; else { this.micD.push(o); mic += this.micD.tap(this.micT) * pf.mic[1]; }
+      }
+      this.flowS += (Math.abs(f0) + Math.abs(f1) - this.flowS) * 0.002;
+      const rum = this.rumL.run(this.rumB.run(this.rand() - 0.5)) * pf.rumble * this.flowS * (0.3 + 0.7 * load);   // grave turbulento dos tubos largos
+      const intake = this.inLp.run(this.inBox[0].run(inS) + this.inBox[1].run(inS) * 0.6) * pf.intake * (0.2 + 0.8 * smooth(3000, 7000, rpm)) * (0.3 + 0.7 * load);
+      const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2) * 0.03 * (0.3 + rpm / pf.rpmRef) + this.block.run(blockIn) * 0.08;
+      let y = mic + rum + intake + mech + popOut;
+      let yq = y; for (let j = 0; j < this.eq.length; j++) yq += this.eq[j].run(y) * pf.eq[j][2];   // ressonâncias da carcaça do abafador e das ponteiras
+      y = this.dc.run(this.outLp.run(yq));
+      out[i] = Math.tanh(y * pf.pre) / pf.pre * vol * pf.gain;   // nível interno com folga: a proteção só age nos estouros
+    }
+    for (let ch = 1; ch < outputs[0].length; ch++) outputs[0][ch].set(out);
+    return true;
+  }
+}
+V8Processor.prototype.addPop = EngineProcessor.prototype.addPop;
+V8Processor.prototype.popBurst = EngineProcessor.prototype.popBurst;
+V8Processor.prototype.popStep = EngineProcessor.prototype.popStep;
+registerProcessor('v8-cross', V8Processor);
 
 // ---------------------------------------------------------------- pneus (stick-slip)
 class TireProcessor extends AudioWorkletProcessor {
