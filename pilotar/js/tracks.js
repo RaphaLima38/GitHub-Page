@@ -1,4 +1,4 @@
-import { buildCity } from './city.js?v=2.9.1';
+import { buildCity } from './city.js?v=2.9.2';
 // Pistas: cada uma é uma linha central (fechada) com largura de pista, área de escape e muro.
 // O pátio é uma arena livre com muros e cones. Tudo em metros; x para a direita, y para baixo.
 
