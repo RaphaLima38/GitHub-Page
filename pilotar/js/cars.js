@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR } from './physics.js?v=3.5';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR } from './physics.js?v=3.6';
 
 export const CARS = [
   {
@@ -49,7 +49,8 @@ export const CARS = [
     look: {
       paint: /^CarPaint$/, glass: n => n === 'Glass', brake: /^(Red_Light|Light\.001)$/, head: /^Light$/, covers: /^(LensGlass|Glass\.001)$/,
       wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
-      exhaust: [[0.555, 0.34, 0.92], [-0.555, 0.34, 0.92]], lights: 0.7,   // escape de titânio, duas saídas de cada lado
+      exhaust: [[0.555, 0.34, 0.92], [-0.555, 0.34, 0.92]], lights: 0.7,   // escape: duas saídas de cada lado
+      dark: /^Titanium$/, darkColor: 0x121212,   // ponteiras do escape em preto (no modelo vinham claras demais)
     },
     paints: [['Branco Pérola', null, '#ecebe7'], ['Cinza Gun Metallic', 0x3c3f44], ['Azul Bayside', 0x1f4f9e], ['Laranja Katsura', 0xd8661c], ['Vermelho Vibrant', 0xa5121b], ['Preto Meteor', 0x0d0e10], ['Prata Ultimate', 0xb3b6ba]],
     credit: 'Modelo 3D "Nissan GTR R35" de Ciasny (CC BY 4.0), simplificado para a web.',
