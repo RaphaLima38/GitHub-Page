@@ -56,9 +56,9 @@ export const CARS = [
     credit: 'Modelo 3D "Nissan GTR R35" de Ciasny (CC BY 4.0), simplificado para a web.',
   },
   {
-    id: 'demon', name: 'Dodge Challenger SRT Demon', brand: 'Dodge', short: 'Demon', year: 2018, tag: 'V8 com compressor, 852 cv',
+    id: 'demon', name: 'Dodge Challenger SRT Demon 170', brand: 'Dodge', short: 'Demon 170', year: 2023, tag: 'V8 com compressor, 1.039 cv',
     model: 'assets/demon.glb', sound: 'demon', spec: SPEC_DEMON, whine: 0.6,
-    sheet: [['Motor', 'HEMI 6.2 V8 com compressor'], ['Potência', '852 cv (840 hp) a 6.300 rpm'], ['Torque', '1.044 N·m a 4.200 rpm'], ['Compressor', 'parafuso duplo de 2,7 L, até 14,5 psi (1 bar)'], ['0–100 km/h', '2,5 s · 1/4 de milha em 9,65 s'], ['Corte de giro', '6.500 rpm'], ['Tração', 'traseira'], ['Câmbio', 'automático TorqueFlite de 8 marchas'], ['Peso', '1.940 kg']],
+    sheet: [['Motor', 'HEMI 6.2 V8 com compressor'], ['Potência', '1.039 cv (1.025 hp) a 6.500 rpm, com etanol E85'], ['Torque', '1.281 N·m a 4.200 rpm'], ['Compressor', 'parafuso duplo de 3,0 L, até 21,3 psi (1,5 bar)'], ['0–100 km/h', '1,7 s · 1/4 de milha em 8,91 s'], ['Corte de giro', '6.500 rpm'], ['Tração', 'traseira'], ['Câmbio', 'automático TorqueFlite de 8 marchas'], ['Peso', '1.939 kg']],
     bars: { Potência: 1, Aderência: 0.55, Drift: 1, Estabilidade: 0.4 },
     look: {
       paint: /^CarPaint$/, glass: n => n === 'window_2', brake: /^material_2(_0|_1)?$/, brakeSoft: true, head: /^material_1$/, headSoft: true, covers: /^Color_B02$/,
