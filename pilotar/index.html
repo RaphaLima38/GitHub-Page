@@ -126,6 +126,12 @@ body.playing #hud{display:block}
 .spd{display:flex;align-items:baseline;gap:6px;margin-top:4px}.spd b{font:italic 900 40px/1 Inter}.spd small{color:var(--muted);font:600 11px 'JetBrains Mono'}.spd i{font:700 20px 'JetBrains Mono';color:var(--amber-l);font-style:normal;margin-left:auto}
 .rpm{height:5px;background:#2a231b;border-radius:3px;overflow:hidden;margin-top:6px}.rpm div{height:100%;width:0;background:linear-gradient(90deg,#3ddc6b,#f5a524 70%,#ff4a3d)}.rpm div.red{filter:brightness(1.4)}
 .p2 .lbl,.p2 .spd{justify-content:flex-end;text-align:right}
+.drv{display:flex;align-items:center;gap:7px;margin-top:7px}.p2 .drv{justify-content:flex-end}
+.tyre{display:grid;grid-template-columns:8px 8px;gap:2px 9px}.tyre i{width:8px;height:12px;border-radius:3px;background:#3ddc6b;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);transition:box-shadow .3s}.tyre i.smk{box-shadow:0 0 7px 2px rgba(255,255,255,.7)}
+.tyreT{font:600 10px 'JetBrains Mono';color:var(--muted);min-width:26px}
+.aid{pointer-events:auto;font:700 10px 'JetBrains Mono';letter-spacing:.05em;padding:4px 7px;border-radius:7px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);color:var(--amber-l);cursor:pointer}
+.lamps{display:flex;gap:4px;font:700 9px 'JetBrains Mono'}.lamps b{color:rgba(255,255,255,.16)}.lamps b.on{color:#ffb347;text-shadow:0 0 6px #ff9a1f}.lamps b.lock{color:#ff4a3d;text-shadow:0 0 6px #ff4a3d}
+.hint{font:500 11px Inter;color:var(--muted);margin-left:6px;text-transform:none;letter-spacing:0}.aidInfo{margin:6px 0 2px}
 .combo{position:absolute;top:70px;text-align:center;opacity:0;transform:translateY(-6px);transition:opacity .15s,transform .15s}
 .combo.on{opacity:1;transform:none}
 #combo1{left:50%;transform:translateX(-50%)}#hud.two #combo1{left:22%}#combo2{left:78%;transform:translateX(-50%)}
@@ -177,25 +183,25 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.6</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.7</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v2.6</span>
+    <span class="ver mono">v2.7</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.6</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.7</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v2.6: fumaça de pneu realista. Ela sai do contato do pneu, gira com a roda e escapa da caixa de roda pelo lado, por trás e por baixo do carro; é levada pelo vento e pela esteira, contorna a lataria sem atravessá-la, sobe e cresce em rolos que mudam de forma, com sombra dentro da própria nuvem e brilho contra o sol. Na terra e na grama, as rodas levantam poeira.</div>
+    <div class="news">Novo na v2.7: pneus com temperatura (frio escorrega, na temperatura ideal agarra, superaquecido perde aderência e só solta fumaça quando esquenta de verdade), desgaste opcional, assistências Conforto, Esporte, Drift e Desligado (controle de tração, ESP e ABS) que dá para trocar na pista com T ou no botão do painel, e direção que vira de verdade no modo normal.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
 
@@ -213,6 +219,13 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
         <button data-phys="drift"><b>Modo drift</b><small>tração traseira com pneus de drift</small></button>
         <button data-phys="normal"><b>Modo normal</b><small>a física real de cada carro</small></button>
       </div>
+      <h3>Assistências <span class="hint">troque na pista: tecla T ou botão no painel</span></h3>
+      <div class="seg small"><button data-aid="conforto">Conforto</button><button data-aid="esporte">Esporte</button><button data-aid="drift">Drift</button><button data-aid="off">Desligado</button></div>
+      <div class="tag aidInfo">Conforto: controle de tração e estabilidade seguram o carro. Esporte: deixa escorregar um pouco. Drift: só o ABS. Desligado: nem ABS (freando forte, a roda trava).</div>
+      <h3>Pneus na largada</h3>
+      <div class="seg small"><button data-tt="ideal">Na temperatura ideal</button><button data-tt="frio">Frios (esquentam andando)</button></div>
+      <h3>Desgaste dos pneus</h3>
+      <div class="seg small"><button data-wear="0">Desligado</button><button data-wear="1">Ligado</button></div>
       <h3>Pista</h3>
       <div id="tracks"></div>
       <div id="p2box" class="hidden"><h3>Carro do jogador 2</h3><div class="seg small" id="p2cars"></div></div>
@@ -262,7 +275,7 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
           <div><b>Jogador 1</b><kbd>W</kbd> acelerar <kbd>S</kbd> freio/ré <kbd>A</kbd><kbd>D</kbd> direção <kbd>Espaço</kbd> freio de mão</div>
           <div><b>Jogador 2</b><kbd>↑</kbd> acelerar <kbd>↓</kbd> freio/ré <kbd>←</kbd><kbd>→</kbd> direção <kbd>Shift</kbd> direito freio de mão</div>
           <div><b>Controle (gamepad)</b>analógico esquerdo direção, <kbd>RT</kbd> acelerar, <kbd>LT</kbd> frear, <kbd>A</kbd> ou <kbd>RB</kbd> freio de mão</div>
-          <div><b>Geral</b><kbd>Esc</kbd> pausa/voltar <kbd>R</kbd> reiniciar <kbd>M</kbd> som</div>
+          <div><b>Geral</b><kbd>Esc</kbd> pausa/voltar <kbd>R</kbd> reiniciar <kbd>M</kbd> som <kbd>T</kbd> assistências</div>
         </div>
       </div>
     </div>
@@ -284,8 +297,8 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
   <div class="combo" id="combo1"><div class="pts" id="comboPts1">0</div><span class="mul" id="comboMul1">x1</span> <span class="ang" id="comboAng1"></span></div>
   <div class="combo" id="combo2"><div class="pts" id="comboPts2">0</div><span class="mul" id="comboMul2">x1</span> <span class="ang" id="comboAng2"></span></div>
   <div class="bank" id="bank1"></div><div class="bank" id="bank2"></div>
-  <div class="panel p1"><div class="lbl" id="lap1"></div><div class="score" id="score1">0</div><div class="spd"><b id="spd1">0</b><small>km/h</small><i id="gear1">N</i></div><div class="rpm"><div id="rpm1"></div></div></div>
-  <div class="panel p2"><div class="lbl" id="lap2"></div><div class="score" id="score2">0</div><div class="spd"><b id="spd2">0</b><small>km/h</small><i id="gear2">N</i></div><div class="rpm"><div id="rpm2"></div></div></div>
+  <div class="panel p1"><div class="lbl" id="lap1"></div><div class="score" id="score1">0</div><div class="spd"><b id="spd1">0</b><small>km/h</small><i id="gear1">N</i></div><div class="rpm"><div id="rpm1"></div></div><div class="drv"><div class="tyre" id="tyre1"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT1"></span><button class="aid" id="aid1" title="Assistências (T)"></button><span class="lamps" id="lamps1"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
+  <div class="panel p2"><div class="lbl" id="lap2"></div><div class="score" id="score2">0</div><div class="spd"><b id="spd2">0</b><small>km/h</small><i id="gear2">N</i></div><div class="rpm"><div id="rpm2"></div></div><div class="drv"><div class="tyre" id="tyre2"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT2"></span><button class="aid" id="aid2" title="Assistências (T)"></button><span class="lamps" id="lamps2"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
   <canvas id="minimap" width="400" height="280"></canvas>
 </div>
 
@@ -307,6 +320,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=2.6.0"></script>
+<script type="module" src="js/main.js?v=2.7.0"></script>
 </body>
 </html>
