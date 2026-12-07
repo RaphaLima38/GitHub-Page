@@ -198,25 +198,25 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 3.4</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 3.5</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v3.4</span>
+    <span class="ver mono">v3.5</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v3.4</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v3.5</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v3.4: freios de verdade. EBD (a traseira nunca trava antes da frente) e ABS que deixa sobra de aderência de lado: frear em curva não joga mais o carro para o lado. Discos esquentam e perdem força depois de várias freadas fortes (o carbono-cerâmica do GT3 RS aguenta mais) e balanço do freio frente/trás ajustável na Garagem. Freio de mão trava a traseira até parar de vez. Burnout: freio + acelerador parado segura as rodas que não tracionam e a de tração patina (no Drift ou Desligado; o GT-R segura parado como controle de largada). Pneu que escorrega devagar agarra mais. C63 sem limitador de 250 km/h: passa de 300 e usa a 7ª. Ronco do Civic Type R mais alto. Na v3.3: mapa Estrada, uma rodovia reta sem fim com 3 faixas por sentido, cenário gerado, horário, clima e trânsito. Na v3.2: rodas com rotação própria e pneu de verdade, mais aderência, tipos de pneu por carro na Garagem, freio de mão que trava e ré consertada. Na v3.1: física real dos carros (curva de torque, marchas, turbo, aerodinâmica e suspensão de cada carro), câmbio novo com punta-taco e opção manual, e mais sensação de velocidade. Na v3.0: Nissan GT-R (R35) com ronco de biturbo e tração integral ATTESA; Type R com assobio de turbo mais natural. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
+    <div class="news">Novo na v3.5: carro mais estável e fiel ao real. Acelerador eletrônico como o de verdade (fecha na hora, abre suave): bem menos rodadas no teclado. Volante não "passa do ponto" nas curvas (a ajuda de contraesterço só age quando a traseira escorrega) e esterça até o batente real (diâmetro de giro de carro de verdade). Câmbio não sobe marcha sozinho ao tirar o pé, então o freio-motor ficou real; MSR (controle de arrasto do motor) segura a traseira nas reduções com a eletrônica ligada. GT-R: a tração integral não deixa mais as rodas da frente dispararem na largada (com freio + acelerador, sai como controle de largada). Aviso de freios superaquecidos. Na v3.4: freios realistas (EBD, ABS, fadiga, balanço ajustável), burnout, freio de mão que para de vez e C63 sem limitador. Na v3.3: mapa Estrada, uma rodovia reta sem fim com 3 faixas por sentido, cenário gerado, horário, clima e trânsito. Na v3.2: rodas com rotação própria e pneu de verdade, mais aderência, tipos de pneu por carro na Garagem, freio de mão que trava e ré consertada. Na v3.1: física real dos carros (curva de torque, marchas, turbo, aerodinâmica e suspensão de cada carro), câmbio novo com punta-taco e opção manual, e mais sensação de velocidade. Na v3.0: Nissan GT-R (R35) com ronco de biturbo e tração integral ATTESA; Type R com assobio de turbo mais natural. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
     <div class="news warn hidden" id="gpuWarn">O navegador está desenhando o jogo pelo processador, sem usar a placa de vídeo, por isso fica lento. Ative a aceleração: no Chrome ou Edge, Configurações › Sistema › “Usar aceleração de gráficos quando disponível”, e reinicie o navegador. Em PCs de faculdade ou empresa isso às vezes vem bloqueado.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
@@ -368,6 +368,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=3.4"></script>
+<script type="module" src="js/main.js?v=3.5"></script>
 </body>
 </html>

@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.4';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.4';
-import { World, LADDER } from './render.js?v=3.4';
-import { Snd } from './audio.js?v=3.4';
-import { CARS, carById } from './cars.js?v=3.4';
-import { GRIP, trafficStep, coastY } from './city.js?v=3.4';
-import { Net } from './net.js?v=3.4';
-const VER = '3.4';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.5';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.5';
+import { World, LADDER } from './render.js?v=3.5';
+import { Snd } from './audio.js?v=3.5';
+import { CARS, carById } from './cars.js?v=3.5';
+import { GRIP, trafficStep, coastY } from './city.js?v=3.5';
+import { Net } from './net.js?v=3.5';
+const VER = '3.5';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -535,6 +535,9 @@ function hud() {
     $('lamps' + k).querySelectorAll('b').forEach((b, q) => b.classList.toggle('on', now - on[q] < 260));
     $('lamps' + k).querySelectorAll('b')[2].classList.toggle('lock', !!(c.lockF || c.lockR));
     $('aid' + k).textContent = c.aid.name.toUpperCase();
+    // freio superaquecido (fadiga): avisa uma vez e de novo só depois de esfriar
+    const bHot = c.bT && Math.max(c.bT[0], c.bT[1]) > (c.s.bFade || 600) - 30;
+    if (bHot && !c.bWarn && !state.two) { c.bWarn = true; msg('FREIOS SUPERAQUECIDOS · PERDENDO FORÇA', 1.6); } else if (c.bT && Math.max(c.bT[0], c.bT[1]) < (c.s.bFade || 600) - 150) c.bWarn = false;
     $('tyre' + k).querySelectorAll('i').forEach((el, q) => {
       const w = c.tires[q], hue = w.tc < 85 ? 210 - 90 * clamp((w.tc - 28) / 57, 0, 1) : 120 - 120 * clamp((w.tc - 108) / 52, 0, 1), left = c.wearOn ? 100 - w.wear * 100 : 100;
       el.style.background = `linear-gradient(to top, hsl(${hue} 80% 52%) ${left}%, #2a231b ${left}%)`;
@@ -997,7 +1000,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.4.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.5.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1022,6 +1025,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v3.4');
+  console.info('PILOTAR v3.5');
   requestAnimationFrame(frame);
 })();

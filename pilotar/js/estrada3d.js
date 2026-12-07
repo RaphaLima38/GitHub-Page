@@ -2,8 +2,8 @@
 // o cenário é gerado em blocos de 100 m a partir do número do bloco, então nunca se repete e volta igual se você der ré.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lowCar, lowCarLights } from './city3d.js?v=3.4';
-import { HW } from './estrada.js?v=3.4';
+import { lowCar, lowCarLights } from './city3d.js?v=3.5';
+import { HW } from './estrada.js?v=3.5';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const SNAP = 48, LEN = 2400, CH = 100, NCH = 9;   // passo da pista; comprimento visível; tamanho do bloco; blocos para cada lado
