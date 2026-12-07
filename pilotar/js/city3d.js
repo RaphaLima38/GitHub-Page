@@ -4,7 +4,7 @@
 // rotatória com chafariz e o trânsito andando.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { coastY, CW, CH, GX, GY } from './city.js?v=2.9.2';
+import { coastY, CW, CH, GX, GY } from './city.js?v=3.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // buffer de triângulos no chão (normal para cima), com UV no mundo

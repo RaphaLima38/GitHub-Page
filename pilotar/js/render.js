@@ -7,8 +7,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.9.2';
-import { buildCity } from './city3d.js?v=2.9.2';
+import { rng } from './tracks.js?v=3.0';
+import { buildCity } from './city3d.js?v=3.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -388,7 +388,7 @@ export class World {
       root.worldToLocal(c); steer.position.copy(c); steer.add(spin); root.add(steer); root.updateMatrixWorld(true);
       const near = list => list.reduce((a, b) => (ctr(a).distanceTo(ctr(w)) < ctr(b).distanceTo(ctr(w)) ? a : b));
       spin.attach(w); if (tires.length) spin.attach(near(tires)); if (discs.length) steer.attach(near(discs));
-      return { steer, spin, front: c.z > 0, driven: (c.z > 0) === car.fwd };
+      return { steer, spin, front: c.z > 0, driven: car.awd || (c.z > 0) === car.fwd };   // integral: as quatro giram com o motor
     });
     const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
     // chamas do escape
@@ -752,9 +752,9 @@ void main() {
   tire(c, j, rear, k, dt, dust = 0) {
     let W = this.wheels.get(c);
     if (!W) this.wheels.set(c, W = [0, 1, 2, 3].map(() => ({ res: 0, acc: 0, racc: 0, sp: 0, dust: 0 })));
-    const i = (rear ? 2 : 0) + j, w = W[i], f = this.wheelFrame(c, i), driven = rear === !c.fwd;
+    const i = (rear ? 2 : 0) + j, w = W[i], f = this.wheelFrame(c, i), driven = c.awd || rear === !c.fwd;
     // velocidade da banda de rodagem contra o chão: girando em falso, travada (freio de mão) ou de lado
-    const sp = driven ? (c.spin || 0) * (9 + Math.abs(f.vl) * 0.35) : 0, lock = rear && c.input && c.input.hb ? Math.abs(f.vl) * 0.8 : 0;
+    const sp = driven ? (c.awd ? (rear ? c.spinR : c.spinF) : c.spin || 0) * (9 + Math.abs(f.vl) * 0.35) : 0, lock = rear && c.input && c.input.hb ? Math.abs(f.vl) * 0.8 : 0;
     const slip = Math.hypot(Math.max(sp, lock), f.vt), prod = Math.min(2, k) * (0.3 + 0.7 * Math.min(1, slip / 9));
     w.res += prod * dt; w.sp = sp; w.dust = dust;
     w.acc += prod * dt * this.rate * 0.45;

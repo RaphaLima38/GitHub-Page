@@ -76,11 +76,31 @@ export const SPEC_C63 = {
   rpmK: 6, shiftCurve: true,                          // na troca o giro desce em curva suave enquanto a marcha entra                                            // motor grande e pesado: o giro responde mais devagar
   nLim: 3900,                                         // em ponto morto (parado na largada) a injeção segura em ~4.000 rpm
 };
+// Nissan GT-R (R35): V6 3.8 biturbo (VR38DETT), câmbio de dupla embreagem atrás (transeixo) e tração integral
+// ATTESA E-TS: normalmente quase tudo atrás; quando a traseira chega no limite, até 50% vai para a frente.
+// Pesado (1.750 kg, ~54% na frente), largada brutal com controle de largada; no limite tende a sair de frente,
+// e na saída da curva a frente puxa o carro para a reta.
+export const SPEC_GTR = {
+  m: 1750, iz: 3050, a: 1.29, b: 1.49, h: 0.5,
+  mu: 1.26, muRear: 1.08, bF: 8.5, bR: 10.5, c: 1.6, cR: 1.45,   // traseira mais larga (285 x 255): estável
+  power: 262000, fLow: 20500, drag: 0.43, roll: 15,
+  dfF: 0.07, dfR: 0.11,                               // difusor e aerofólio pequeno: um pouco de pressão
+  tw: 1.6, ltdF: 0.6, ls: 0.12, lsd: 0.7, lsdF: 0.3,  // autoblocante atrás; diferencial dianteiro aberto; frente mais carregada nas curvas
+  awd: [0.02, 0.5, 2.2, 0.55, 12, 1],                 // parte na frente: mínima, máxima, ganho, início (uso da traseira), resposta, peso da curva
+  brk: 1.45, bb: 0.7,
+  // modo drift: pneus de drift atrás e a frente só entra quando a traseira já está bem solta (até 27%):
+  // o carro não roda, desliza rápido e a frente vai puxando para fora do drift se acelerar demais
+  drift: { muRear: 0.92, awd: [0, 0.27, 1.4, 0.85, 9], lsd: 1, h: 0.5, ls: 0, dfF: 0, dfR: 0, brk: 1.2, bb: 0.66 },
+  steerMax: 0.6, steerRate: 5.3, steerBack: 8,
+  gears: [15, 26, 37, 47.5, 58, 67], hl: 2.33, hw: 0.95, hh: 1.37,
+  drive: 'awd', rpmLo: 1500, rpmHi: 7100, idle: 850, down: 4300, shiftT: 0.06, wheelR: 0.37,
+  nLim: 4200, slipRpm: 3900,                          // controle de largada: segura ~4.000 rpm parado e a embreagem patina até ~25 km/h
+};
 // "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
 // (menos aderência no pico, mas quase não perdem força de lado: o drift fica mais fácil de segurar)
 // e ganham mais esterço para contraesterçar. Tração dianteira não muda.
 export const DRIFT_TIRES = { muRear: 0.9, bR: 9.5, cR: 1.3, steerMax: 0.75, tHot: 150, surfK: 0.03, peakSteer: 0, lsd: 1, sp0: 0.8 };   // diferencial travado (solda)
-export const withTires = (spec, mode) => mode === 'drift' && spec.drive === 'rwd' ? { ...spec, ...DRIFT_TIRES, ...(spec.drift || {}) } : spec;
+export const withTires = (spec, mode) => mode === 'drift' && spec.drive !== 'fwd' ? { ...spec, ...DRIFT_TIRES, ...(spec.drift || {}) } : spec;
 
 const tire = (alpha, b, c) => Math.sin(c * Math.atan(b * alpha));
 
@@ -91,7 +111,7 @@ export class Car {
     this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0;
     this.ax = 0; this.ay = 0;                          // acelerações no corpo (filtradas) p/ carga e balanço
     this.gear = 1; this.rpm = 1000; this.spin = 0;     // spin = patinação das rodas de tração 0..1
-    this.fwd = spec.drive === 'fwd'; this.shiftCut = 0; this.wheelRoll = 0;
+    this.fwd = spec.drive === 'fwd'; this.awd = spec.drive === 'awd'; this.kF = 0; this.spinF = this.spinR = 0; this.shiftCut = 0; this.wheelRoll = 0;
     this.slipR = 0; this.slipF = 0; this.beta = 0;
     this.input = { gas: 0, brake: 0, steer: 0, hb: 0 };
     this.assist = 0.6;                                  // ajuda de contraesterço (0 = desligada)
@@ -187,31 +207,55 @@ export class Car {
     } else if (spd > 0.05) Fxf -= Math.sign(vx) * W * 0.9;
     // patinação: pedir mais força do que o pneu aguenta faz a roda girar em falso
     // (tração traseira: a traseira escapa; dianteira: o carro sai de frente)
-    const fwd = this.fwd, capD = fwd ? capF : capR, sp0 = S.sp0 || 0.9;
+    const fwd = this.fwd, awd = this.awd, capD = fwd ? capF : capR, sp0 = S.sp0 || 0.9;
     // diferencial: aberto, a roda de dentro (aliviada na curva) patina primeiro e limita a tração; autoblocante segura
     const tract = Math.max(1, capD * (1 - (1 - (S.lsd ?? 1)) * clamp(2 * (fwd ? dF / Fzf : dR / Fzr), 0, 1)));
+    // tração integral (ATTESA E-TS): a traseira empurra; quanto mais perto do limite ela trabalha (ou se patina,
+    // ou com o freio de mão puxado), mais força a embreagem central manda para a frente (até awd[1], ~50%)
+    let tractF = 1, k = 0, tTot = tract;
+    if (awd) {
+      const W4 = S.awd;
+      tractF = Math.max(1, capF * (1 - (1 - (S.lsdF ?? 0.3)) * clamp(2 * dF / Fzf, 0, 1)));
+      // (a embreagem só passa força da traseira, que gira mais, para a frente: a frente nunca recebe mais do que aguenta)
+      // (uso da traseira = força pedida + quanto ela já trabalha de lado: escorregando na curva, a frente ajuda a puxar)
+      const uR = W4[5] ? Math.hypot(drive / tract, W4[5] * this.latUse) : drive / tract;
+      const kT = hb ? W4[1] : drive > 0 ? clamp(W4[0] + W4[2] * (uR - W4[3]), W4[0], Math.min(W4[1], tractF / (tractF + tract))) : W4[0];
+      this.kF += (kT - this.kF) * Math.min(1, dt * (W4[4] || 12)); k = this.kF;
+      tTot = Math.min(tract / (1 - k), k > 0.01 ? tractF / k : 1e9);   // força total até o primeiro eixo chegar ao limite
+    }
     if (A.tc != null && drive > 0) {   // controle de tração: corta o motor para patinar no máximo o permitido e guardar aderência de lado
       // (a patinação tolerada cai com a velocidade: da 2ª marcha em diante praticamente não patina)
       const lu = Math.min(0.98, this.latUse) * A.tcLat, sl = A.tc * (1 - 0.85 * sm(6, 18, vx));
-      const allow = tract * Math.min(sp0 + sl * 0.3, Math.sqrt(Math.max(0.04, 1 - lu * lu)) * (sp0 + sl * 0.3));
+      const allow = tTot * Math.min(sp0 + sl * 0.3, Math.sqrt(Math.max(0.04, 1 - lu * lu)) * (sp0 + sl * 0.3));
       if (drive > allow) { drive = Math.max(0, allow); this.tcAct = 1; }
     }
-    const want = (fwd ? Fxf : Fxr) + drive, pos = drive > 0 ? 1 : 0;
-    // patinação das rodas (fumaça/marcas/giro) e quanto ela tira de aderência lateral do eixo todo
-    this.spin = clamp((Math.abs(want) / tract - sp0) / 0.3, 0, 1) * pos;
-    const spinL = clamp((Math.abs(want) / Math.max(capD, 1) - sp0) / 0.3, 0, 1) * pos;
-    const Fxd = clamp(want, -capD * 0.98, pos ? tract * (0.98 - this.spin * 0.12) : capD * 0.98);
-    if (fwd) Fxf = Fxd; else Fxr = Fxd;
+    const pos = drive > 0 ? 1 : 0;
+    let spinLF = 0, spinLR = 0;
+    if (awd) {   // cada eixo com a sua parte: patina (e perde aderência lateral) quem passar do próprio limite
+      const wR = Fxr + drive * (1 - k), wF = Fxf + drive * k;
+      this.spinR = clamp((Math.abs(wR) / tract - sp0) / 0.3, 0, 1) * pos; this.spinF = clamp((Math.abs(wF) / tractF - sp0) / 0.3, 0, 1) * pos;
+      spinLR = clamp((Math.abs(wR) / Math.max(capR, 1) - sp0) / 0.3, 0, 1) * pos; spinLF = clamp((Math.abs(wF) / Math.max(capF, 1) - sp0) / 0.3, 0, 1) * pos;
+      this.spin = Math.max(this.spinR, this.spinF);
+      Fxr = clamp(wR, -capR * 0.98, pos ? tract * (0.98 - this.spinR * 0.12) : capR * 0.98);
+      Fxf = clamp(wF, -capF * 0.98, pos ? tractF * (0.98 - this.spinF * 0.12) : capF * 0.98);
+    } else {
+      const want = (fwd ? Fxf : Fxr) + drive;
+      // patinação das rodas (fumaça/marcas/giro) e quanto ela tira de aderência lateral do eixo todo
+      this.spin = clamp((Math.abs(want) / tract - sp0) / 0.3, 0, 1) * pos;
+      const spinL = clamp((Math.abs(want) / Math.max(capD, 1) - sp0) / 0.3, 0, 1) * pos;
+      const Fxd = clamp(want, -capD * 0.98, pos ? tract * (0.98 - this.spin * 0.12) : capD * 0.98);
+      if (fwd) { Fxf = Fxd; spinLF = spinL; this.spinF = this.spin; this.spinR = 0; } else { Fxr = Fxd; spinLR = spinL; this.spinR = this.spin; this.spinF = 0; }
+    }
     // freio de mão: traseira travada desliza (força oposta ao deslizamento)
     let latCapR;
     if (hb) {
       Fxr = -Math.sign(vx) * Math.min(Math.abs(vx) * S.m * 2, capR * 0.55);
       latCapR = capR * 0.32;
     } else {
-      latCapR = Math.sqrt(Math.max(0, capR * capR - Fxr * Fxr)) * (fwd ? 1 : 1 - spinL * 0.55);
+      latCapR = Math.sqrt(Math.max(0, capR * capR - Fxr * Fxr)) * (1 - spinLR * 0.55);
     }
     Fxf = clamp(Fxf, -capF, capF);
-    const latCapF = Math.sqrt(Math.max(0, capF * capF - Fxf * Fxf)) * (fwd ? 1 - spinL * 0.45 : 1) * (this.lockF ? 0.12 : 1);
+    const latCapF = Math.sqrt(Math.max(0, capF * capF - Fxf * Fxf)) * (1 - spinLF * 0.45) * (this.lockF ? 0.12 : 1);
     if (this.lockR) latCapR *= 0.12;
     // ângulos de deriva dos pneus
     // (dianteira no referencial da roda: contínuo indo para frente ou de ré)
@@ -260,7 +304,8 @@ export class Car {
     const span = S.rpmHi - S.rpmLo;
     const base = this.gear === -1 ? S.rpmLo + Math.abs(vx) / 8 * span * 0.55 : S.rpmLo + v / S.gears[this.gear - 1] * span;
     this.blipT = Math.max(0, (this.blipT || 0) - dt); this.shiftCut = Math.max(0, this.shiftCut - dt);
-    const tgtRpm = clamp(Math.max(base + this.spin * span * 0.486 + (this.blipT > 0 ? span * 0.125 : 0), S.idle + this.thr * 1500), S.idle - 50, S.rpmHi + 100);
+    let tgtRpm = clamp(Math.max(base + this.spin * span * 0.486 + (this.blipT > 0 ? span * 0.125 : 0), S.idle + this.thr * 1500), S.idle - 50, S.rpmHi + 100);
+    if (S.slipRpm && this.gear === 1) tgtRpm = Math.max(tgtRpm, S.idle + this.thr * (S.slipRpm - S.idle));   // dupla embreagem na largada: a embreagem patina e segura o giro
     if (this.neutral) {   // parado acelerando: sobe rápido até o corte e desce devagar (volante pesado)
       const nt = S.idle + this.thr * (S.nLim + 150 - S.idle);
       this.rpm += (nt - this.rpm) * Math.min(1, dt * (nt > this.rpm ? 14 : 2.2)); this.rpm = Math.min(this.rpm, S.nLim + 60);
@@ -281,7 +326,9 @@ export class Car {
     const S = this.s, av = Math.abs(vx);
     const vfy = Math.abs((vy + this.r * S.a) * Math.cos(delta) - vx * Math.sin(delta)), vry = Math.abs(vy - this.r * S.b);
     const sp = this.spin * (9 + av * 0.35);
-    const lf = this.lockF ? av : this.fwd ? sp : Fxf * vx < 0 ? av * 0.05 : 0, lr = this.lockR || hb ? av : !this.fwd ? sp : Fxr * vx < 0 ? av * 0.05 : 0;
+    const spF = this.awd ? this.spinF * (9 + av * 0.35) : 0, spR = this.awd ? this.spinR * (9 + av * 0.35) : 0;
+    const lf = this.lockF ? av : this.awd ? (spF || (Fxf * vx < 0 ? av * 0.05 : 0)) : this.fwd ? sp : Fxf * vx < 0 ? av * 0.05 : 0;
+    const lr = this.lockR || hb ? av : this.awd ? (spR || (Fxr * vx < 0 ? av * 0.05 : 0)) : !this.fwd ? sp : Fxr * vx < 0 ? av * 0.05 : 0;
     const P = [Math.abs(Fyf) * vfy + Math.abs(Fxf) * lf, Math.abs(Fyr) * vry + Math.abs(Fxr) * lr];
     const sh = clamp(0.5 + this.ay / G * 0.32, 0.15, 0.85), cool = 0.08 + 0.01 * av, kc = 0.003 + 0.00015 * av;
     for (let i = 0; i < 4; i++) {

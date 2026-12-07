@@ -95,6 +95,29 @@ const PROFILES = {
     // de 2,2 a 7,2 kHz conforme o eixo gira, "whoosh" do ar e alívio ("pssh") ao tirar o pé
     turbo: { rpm: [1700, 3300], spool: 0.45, fall: 0.15, coast: 0.9, whistle: [2200, 7200], wLevel: 0.025, whoosh: 0.1, bov: 0.2, torque: 0.6, lp: 1100 },
   },
+  // Nissan GT-R (R35): VR38DETT 3.8 V6 biturbo a 60°, ordem 1-2-3-4-5-6 (as bancadas alternam a cada 120°),
+  // um turbo por bancada, tubos juntando num Y e escape direto de titânio (estilo Tomei Ti), 4 ponteiras.
+  // Medido numa gravação de GT-R com esse escape: domina a 3ª ordem do giro (350 Hz a 7.000 rpm) e as
+  // múltiplas dela (6ª, 9ª, 12ª...); as outras ficam 20-40 dB abaixo (V6 regular, turbinas alisando os pulsos).
+  // Em giro baixo as turbinas "comem" os harmônicos (ronco grosso e redondo); em cima, com pressão, o escape
+  // aberto rasga: harmônicos fortes até ~1,5 kHz e ressonância do titânio em ~1 kHz.
+  gtr: {
+    cyl: 6, bank: [0, 1, 0, 1, 0, 1], primary: [0.3, 0.34, 0.32, 0.35, 0.31, 0.33], primG: -0.3, primLp: [3200, 100],
+    banks: [[0.7, -0.25, 2600], [0.74, -0.25, 2500]], bankD: 0.0002, main: [2.2, 450, -0.25, 3000],
+    chamber: [0.35, 450, 0.15, 2600], bypHp: 150, tail: [0.25, 420, -0.1, 3500],
+    runner: [[0.35, 0.4, 2600], [0.37, 0.4, 2500]], box: [[500, 1.2], [1300, 1.6]], inLp: 3500,
+    limit: 7100, limDrop: 5000, limRise: [8500, 3000], limH: [180, 180],
+    nLim: 4200, nCut: { limDrop: 4500, limRise: [6000, 2000], limH: [70, 110], pop: 0.35, amp: 0.4 },   // controle de largada (ignição atrasada)
+    rpmRef: 7100, idle: [900, 2600], lumpyIdle: 0.06, idleBoost: 1,
+    flapLoad: [0, 0.01], flapRpm: [0, 1], muff: [400, 400, 0.3], bypMix: 0.5,
+    inRpm: [2500, 7000], inGain: 0.5, afterfire: 0.006, popScale: 1,
+    shift: { dur: 0.08, depth: 0.5, manual: false, pop: true }, vtec: null, gain: 0.85,
+    prBase: 8, prTime: 0.0003, turb: 0.8, rad: 2, outLp: 4800, aRpm: -0.3,
+    eq: [[1000, 2.2, 1.6]],
+    imb: { amp: [1, 0.93, 1.06, 0.95, 1.05, 0.97], deg: [0, 1.5, -1, 0.8, -1.2, 0.6] },
+    turbo: { rpm: [2000, 3400], spool: 0.35, fall: 0.15, coast: 0.8, whistle: [2800, 8500], wLevel: 0.02, whoosh: 0.08, bov: 0.15, torque: 0.6, lp: 1800, lpPow: 1.5 },
+    rasp: { g: 0.8, f: [1500, 1.3], hp: 500, att: 0.05, rel: 0.004, base: 0.12, rpm: [700, 4000] },
+  },
   // Mercedes C63 AMG (W204): M156 6.2 V8 aspirado, virabrequim cruzado, ordem 1-5-4-2-6-3-7-8
   // (cilindros 1-4 na bancada direita, 5-8 na esquerda). Uma combustão a cada 90°, mas cada bancada
   // recebe pulsos desiguais (180-90-180-270°): é isso que faz o "borbulho" do V8. Escape duplo, uma
@@ -134,11 +157,13 @@ class EngineProcessor extends AudioWorkletProcessor {
     if (pf.turbo) {
       const T = pf.turbo; this.boost = 0; this.shaft = 0; this.wPh = 0; this.wWob = 0; this.bovArmed = false; this.bov = 0;
       this.kUp = 1 - Math.exp(-1 / (T.spool * fs)); this.kFall = 1 - Math.exp(-1 / (T.fall * fs)); this.kCoast = 1 - Math.exp(-1 / (T.coast * fs));
-      this.turbLp = new Biquad().set('lp', T.lp, 0.6, fs);                       // a turbina arredonda os pulsos
+      this.turbLp = new Biquad().set('lp', T.lp, 0.6, fs); this.tlpF = T.lp;     // a turbina arredonda os pulsos
       this.whooshF = new Biquad().set('bp', 1800, 0.8, fs); this.bovF = new Biquad().set('bp', 2600, 0.7, fs); this.bovH = new Biquad().set('hp', 700, 0.7, fs);
     }
+    this.eq = pf.eq && pf.eq.map(e => new Biquad().set('bp', e[0], e[1], fs));
+    if (pf.rasp) { this.raspF = new Biquad().set('bp', pf.rasp.f[0], pf.rasp.f[1], fs); this.raspH = new Biquad().set('hp', pf.rasp.hp, 0.7, fs); this.raspE = 0; }
     this.valve = new Biquad().set('bp', 4600, 2, fs); this.block = new Biquad().set('bp', 1150, 4, fs);
-    this.outLp = new Biquad().set('lp', 7500, 0.7, fs); this.dc = new Biquad().set('hp', 24, 0.7, fs);
+    this.outLp = new Biquad().set('lp', pf.outLp || 7500, 0.7, fs); this.dc = new Biquad().set('hp', 24, 0.7, fs);
     this.lim = false; this.limCut = false; this.rL = 0; this.limH = 300;
     // estado por cilindro (posição na ordem de ignição)
     const nc = Math.max(6, pf.cyl);
@@ -153,6 +178,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       if (d.pop) this.popBurst(d.pop * pf.popScale);
       if (d.shift) { this.shiftN = this.shiftT = Math.round(pf.shift.dur * fs); if (pf.shift.pop) this.addPop(0.008 + this.rand() * 0.01, 0.45 + this.rand() * 0.2, 'crack'); }
       if (d.blip) this.blipT = Math.round(0.14 * fs);
+      if ('neutral' in d) this.neutral = !!d.neutral;                     // parado na largada (controle de largada)
     };
   }
   // Estouro no escape: frente de choque (forma de Friedlander: sobe na hora e cai), estalo de ruído
@@ -208,13 +234,15 @@ class EngineProcessor extends AudioWorkletProcessor {
       if (this.shiftT > 0) { this.shiftT--; shiftG = 1 - pf.shift.depth * Math.sin(Math.PI * (1 - this.shiftT / this.shiftN)); if (pf.shift.manual) load *= shiftG; }   // PDK: "brap" curto · manual: pé fora durante a embreagem
       // LIMITADOR (como no carro): em ~9.000 rpm a injeção corta; sem combustão o motor perde
       // 200–400 rpm, a injeção volta, ele sobe de novo e corta — "bate" ~10–15 vezes por segundo
+      // controle de largada (se o perfil tiver): parado, o giro fica preso mais baixo, com cortes curtos e estalos
+      const nt = this.neutral && !!pf.nLim, LIM = nt ? pf.nLim : LIMIT, L = nt ? pf.nCut : pf;
       let rpm = Math.max(300, this.rpmS);
-      if (!this.lim && this.rpmS >= LIMIT - 20 && load > 0.5) { this.lim = true; this.rL = this.rpmS; this.limCut = true; this.limH = pf.limH[0] + this.rand() * pf.limH[1]; }
+      if (!this.lim && this.rpmS >= LIM - 20 && load > 0.5) { this.lim = true; this.rL = this.rpmS; this.limCut = true; this.limH = L.limH[0] + this.rand() * L.limH[1]; }
       if (this.lim) {
-        if (this.rpmS < LIMIT - 450 || load < 0.35) this.lim = false;           // trocou de marcha ou tirou o pé
+        if (this.rpmS < LIM - 450 || load < 0.35) this.lim = false;           // trocou de marcha ou tirou o pé
         else {
-          if (this.limCut) { this.rL -= pf.limDrop / fs; if (this.rL <= LIMIT - this.limH) this.limCut = false; }
-          else { this.rL += (pf.limRise[0] + pf.limRise[1] * this.rand()) / fs; if (this.rL >= LIMIT + 30) { this.limCut = true; this.limH = pf.limH[0] + this.rand() * pf.limH[1]; } }
+          if (this.limCut) { this.rL -= L.limDrop / fs; if (this.rL <= LIM - this.limH) this.limCut = false; }
+          else { this.rL += (L.limRise[0] + L.limRise[1] * this.rand()) / fs; if (this.rL >= LIM + 30) { this.limCut = true; this.limH = L.limH[0] + this.rand() * L.limH[1]; if (nt && this.rand() < pf.nCut.pop) this.addPop(0.004 + this.rand() * 0.01, 0.12 + this.rand() * 0.22, 'crack'); } }
           rpm = this.rL;
         }
       }
@@ -245,11 +273,11 @@ class EngineProcessor extends AudioWorkletProcessor {
         let ph = this.crank - th - 140; ph -= 720 * Math.floor(ph / 720);
         if (ph < this.phE[k]) {                                    // nova combustão neste cilindro
           const lumpy = 0.05 + pf.lumpyIdle * (1 - smooth(pf.idle[0], pf.idle[1], rpm)) + 0.14 * (1 - smooth(0.05, 0.25, load)) * smooth(2000, 4000, rpm);   // lenta irregular e "borbulho" ao tirar o pé
-          let a = (0.3 + 0.7 * Math.pow(load, 1.2)) * (0.75 + 0.25 * rpm / pf.rpmRef) * Math.max(0.3, 1 + this.gauss() * lumpy) * (1 + pf.idleBoost * (1 - smooth(pf.idle[0], pf.idle[1], rpm)));
+          let a = (0.3 + 0.7 * Math.pow(load, 1.2)) * (1 - (pf.aRpm ?? 0.25) + (pf.aRpm ?? 0.25) * rpm / pf.rpmRef) * Math.max(0.3, 1 + this.gauss() * lumpy) * (1 + pf.idleBoost * (1 - smooth(pf.idle[0], pf.idle[1], rpm)));
           if (vt) a *= 1 + pf.vtec.amp * vt;
           if (pf.turbo) a *= 0.7 + pf.turbo.torque * boost;           // com pressão, cada combustão é mais forte
           if (pf.imb) a *= pf.imb.amp[k];                             // cada cilindro queima um pouco diferente (ronco mais grosso)
-          if (fuelCut) a *= 0.05;                                   // limitador: sem combustão, só o pistão bombeando
+          if (fuelCut) a *= nt ? pf.nCut.amp : 0.05;                // limitador: sem combustão (na largada, só atrasa a ignição)
           // pós-combustão no escape ao tirar o pé: estalos aleatórios junto com a abertura da válvula
           if (load < 0.12 && this.blipT <= 0 && this.rand() < pf.afterfire * smooth(2600, 6500, rpm)) this.addPop(this.rand() * 0.004, 0.12 + this.rand() * 0.35, this.rand() < 0.12 ? 'bang' : 'crack');
           this.A[k] = a; this.B[k] = (0.08 + 0.3 * load) * (fuelCut ? 0.4 : 1);
@@ -276,7 +304,10 @@ class EngineProcessor extends AudioWorkletProcessor {
       const B0 = this.bank[0].run(b0), B1r = this.bank[1].run(b1);
       this.bankDelay.push(B1r); const B1 = this.bankDelay.tap(this.bankD);
       let sum = (B0 + B1) * 0.5;
-      if (pf.turbo) sum = this.turbLp.run(sum);
+      if (pf.turbo) {
+        if (pf.turbo.lpPow) { const fc = Math.max(150, pf.turbo.lp * Math.pow(rpm / pf.rpmRef, pf.turbo.lpPow)); if (Math.abs(fc - this.tlpF) > 20) { this.turbLp.set('lp', fc, 0.6, fs); this.tlpF = fc; } }
+        sum = this.turbLp.run(sum);
+      }
       if (this.main) sum = this.main.run(sum);
       const flapT = smooth(pf.flapLoad[0], pf.flapLoad[1], Math.max(load, this.loadS)) * smooth(pf.flapRpm[0], pf.flapRpm[1], rpm);
       this.flap += (flapT - this.flap) * 0.0004;
@@ -284,6 +315,10 @@ class EngineProcessor extends AudioWorkletProcessor {
       if (Math.abs(fc - this.muffF) > 15) { this.muff.set('lp', fc, 0.62, fs); this.muffF = fc; }
       const ch = this.chamber.run(sum);
       let exh = this.muff.run(ch) + this.byp.run(sum) * this.flap * pf.bypMix;
+      if (pf.rasp) {   // escape direto (titânio, sem câmaras): o gás passa rasgando junto com cada pulso
+        const R = pf.rasp, fl = Math.abs(b0 + b1); this.raspE += (fl - this.raspE) * (fl > this.raspE ? R.att : R.rel);
+        exh += this.raspF.run(this.raspH.run(this.rand() - 0.5)) * this.raspE * R.g * (R.base + (1 - R.base) * load) * smooth(R.rpm[0], R.rpm[1], rpm);
+      }
       // estouros: a maior parte sai direto da ponteira (seco), um pouco passa pelo tubo
       const popOut = this.popStep(), popSend = this.popSend;
       exh += popSend;
@@ -307,6 +342,7 @@ class EngineProcessor extends AudioWorkletProcessor {
         y += Math.sin(this.wPh * TAU) * wl + this.whooshF.run(nz) * T.whoosh * (boost * (0.3 + 0.7 * load) + 0.1 * sh);
         if (this.bov > 0.001) { y += this.bovF.run(this.bovH.run(nz)) * T.bov * this.bov; this.bov *= 0.99985; }   // "pssh" (~0,4 s)
       }
+      if (this.eq) { let yq = y; for (let j = 0; j < this.eq.length; j++) yq += this.eq[j].run(y) * pf.eq[j][2]; y = yq; }   // ressonâncias do abafador/ponteiras
       y = this.dc.run(this.outLp.run(y));
       y = Math.tanh(y * 0.9);                                      // só uma proteção suave, sem distorcer
       out[i] = y * vol * pf.gain;
