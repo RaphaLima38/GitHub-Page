@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=2.9.1';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.9.1';
-import { World, LADDER } from './render.js?v=2.9.1';
-import { Snd } from './audio.js?v=2.9.1';
-import { CARS, carById } from './cars.js?v=2.9.1';
-import { GRIP, trafficStep, coastY } from './city.js?v=2.9.1';
-import { Net } from './net.js?v=2.9.1';
-const VER = '2.9.1';
+import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=2.9.2';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.9.2';
+import { World, LADDER } from './render.js?v=2.9.2';
+import { Snd } from './audio.js?v=2.9.2';
+import { CARS, carById } from './cars.js?v=2.9.2';
+import { GRIP, trafficStep, coastY } from './city.js?v=2.9.2';
+import { Net } from './net.js?v=2.9.2';
+const VER = '2.9.2';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -176,7 +176,11 @@ function start(fromNet) {
   Snd.init(); if (fromNet) opt.mode = 'online';
   // online: só quem criou a sala dá a largada (e reinicia); a largada vale para os dois
   if (opt.mode === 'online' && !fromNet) {
-    if (state.phase === 'menu' && !Net.live) { onStatus('Crie uma sala ou entre com o código de alguém primeiro.', 'err'); return; }
+    if (state.phase === 'menu' && !Net.live) {
+      if (Net.host && Net.code) onStatus(`A sala ${Net.code} está aberta. Assim que o outro jogador entrar com o código, é só acelerar.`, 'wait');
+      else onStatus(Net.peer ? 'Ainda conectando…' : 'Crie uma sala ou entre com o código de alguém primeiro.', Net.peer ? 'wait' : 'err');
+      return;
+    }
     if (Net.live && !Net.host) { if (state.phase === 'menu') onStatus('Quem criou a sala é que dá a largada.', 'wait'); else msg('SÓ QUEM CRIOU A SALA REINICIA', 1.6); return; }
     if (Net.live && !state.peer) { onStatus('Esperando o outro jogador terminar de entrar…', 'wait'); return; }
   }
@@ -487,7 +491,7 @@ function hud() {
   $('timer').textContent = state.limit ? fmt(Math.max(0, state.limit - state.raceT)) : fmt(state.raceT);
   if (state.online) {
     const r = cs[1], g = state.rem;
-    $('rival').textContent = g.gone ? 'RIVAL SAIU' : `RIVAL · ${r.def.short} · ${Math.round(state.scores[1].total).toLocaleString('pt-BR')} pts · ${Math.round(Math.hypot(r.x - cs[0].x, r.y - cs[0].y))} m · ${Math.round(Net.rtt)} ms`;
+    $('rival').textContent = g.gone ? 'RIVAL SAIU' : `RIVAL · ${r.def.short} · ${Math.round(state.scores[1].total).toLocaleString('pt-BR')} pts · ${Math.round(Math.hypot(r.x - cs[0].x, r.y - cs[0].y))} m · ${Math.round(Net.rtt)} ms ${Net.direct ? 'direto' : 'via servidor'}`;
   }
   cs.slice(0, state.online ? 1 : cs.length).forEach((c, i) => {
     const sc = state.scores[i], k = i + 1;
@@ -810,7 +814,7 @@ function syncModes() {
   $('onLeave').classList.toggle('hidden', !Net.peer); $('onCreate').classList.toggle('hidden', !!Net.peer); $('onJoin').classList.toggle('hidden', !!Net.peer); $('onCode').classList.toggle('hidden', !!Net.peer && Net.host && !Net.code);
   $('onCode').disabled = !!Net.peer;
   if (Net.host && Net.code) $('onCode').value = Net.code;
-  $('play').textContent = opt.mode !== 'online' ? 'ACELERAR' : !Net.live ? 'CRIE OU ENTRE NUMA SALA' : g ? 'ESPERANDO A LARGADA' : 'ACELERAR (OS DOIS)';
+  $('play').textContent = opt.mode !== 'online' ? 'ACELERAR' : !Net.live ? (Net.host && Net.code ? 'ESPERANDO O OUTRO JOGADOR' : 'CRIE OU ENTRE NUMA SALA') : g ? 'ESPERANDO A LARGADA' : 'ACELERAR (OS DOIS)';
   if (Net.live && Net.host) Net.send({ t: 'cfg', cfg: curCfg() });
   document.querySelectorAll('[data-car2]').forEach(b => b.classList.toggle('sel', b.dataset.car2 === opt.car2));
   document.querySelectorAll('[data-phys]').forEach(b => b.classList.toggle('sel', b.dataset.phys === opt.phys));
@@ -876,8 +880,10 @@ function netSend(dt) {
 }
 function netRecv(m) {
   if (!state.online || !state.rem || state.rem.gone) return;
+  const B = state.rem.buf; if (B.length && m.ts <= B[B.length - 1].ts) return;   // pacote atrasado (o caminho direto não garante ordem)
   const o = performance.now() - m.ts; Net.off = Net.off == null ? o : Math.min(o, Net.off + 0.4);
-  m.lt = m.ts + Net.off; const B = state.rem.buf; B.push(m); if (B.length > 40) B.shift();
+  Net.jit += ((o - Net.off) - Net.jit) * 0.05;   // variação do atraso: o carro do outro é mostrado um pouco mais atrás se a rede oscila
+  m.lt = m.ts + Net.off; B.push(m); if (B.length > 40) B.shift();
   const r = state.cars[1]; state.scores[1].total = m.sc; r.lap = m.lap; r.done = !!m.dn; r.finish = m.fin;
   if (m.tr && !Net.host && state.T.city) {   // trânsito igual nos dois aparelhos
     const lat = Net.rtt / 2000; let i = 0;
@@ -892,7 +898,7 @@ function netRecv(m) {
 const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 function netRemote(dt) {
   const g = state.rem, c = state.cars[1], B = g.buf; if (g.gone || !B.length) return;
-  const rt = performance.now() - 100;
+  const rt = performance.now() - Net.delay;
   while (B.length > 2 && B[1].lt <= rt) B.shift();
   let a = B[0], b = B[1], k = 0, e = 0;
   if (b && rt <= b.lt) k = clamp((rt - a.lt) / Math.max(1, b.lt - a.lt), 0, 1);
@@ -942,7 +948,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.9.1.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.9.2.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -967,6 +973,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v2.9.1');
+  console.info('PILOTAR v2.9.2');
   requestAnimationFrame(frame);
 })();
