@@ -66,6 +66,11 @@ h3{margin:18px 0 8px;font:600 13px Inter;color:var(--muted)}
 .seg button b{display:block;font-weight:800}.seg button small{color:var(--muted);font-size:12px}
 .seg button:disabled{opacity:.35;cursor:not-allowed}
 .seg.small button{min-width:0;padding:7px 10px;text-align:center;font-size:13px}
+.onRow{display:flex;gap:8px;flex-wrap:wrap}.onRow button{padding:8px 14px;border-radius:10px;border:1px solid var(--stroke);background:rgba(255,255,255,.04);font-weight:800}
+#onCode{width:120px;padding:8px 10px;border-radius:10px;border:1px solid var(--stroke);background:rgba(0,0,0,.35);color:var(--silver);font:800 16px 'JetBrains Mono';letter-spacing:3px;text-transform:uppercase;text-align:center}
+#onCode:focus{outline:none;border-color:var(--amber)}
+.onStatus{margin-top:8px;font-size:12.5px;color:var(--muted)}.onStatus.ok{color:#7ddc8a}.onStatus.err{color:#ff7a6b}.onStatus.wait{color:var(--amber-l)}
+#rival{position:absolute;top:56px;left:50%;transform:translateX(-50%);font:700 12px Inter;color:#ff8a7d;text-shadow:0 2px 8px #000;white-space:nowrap}
 .carChip{display:flex;align-items:center;gap:10px;margin-top:16px;padding:10px 12px;border:1px solid var(--stroke);border-radius:12px;font-size:13px;color:var(--muted)}
 .carChip b{color:var(--silver)}.carChip button{margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid var(--stroke);background:rgba(255,255,255,.04);font-weight:700;font-size:12px}
 .cta{margin-top:18px;width:100%;padding:15px;font:italic 900 22px Inter;letter-spacing:3px;color:#130d05;background:linear-gradient(180deg,var(--amber-l),var(--amber));border:0;border-radius:12px;box-shadow:0 8px 30px rgba(245,165,36,.35)}
@@ -183,25 +188,25 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.8</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.9</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v2.8</span>
+    <span class="ver mono">v2.9</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.8</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.9</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v2.8: cada carro com a sua física (o GT3 RS com motor traseiro, asa que gruda em alta e pneus semi-slick é muito mais rápido em curva; o Type R é equilibrado; o C63 é pesado, sai de frente e a roda de dentro patina), controle de tração que não patina da 2ª marcha em diante, ré corrigida (acelerar de ré freia; J-turn funciona), mais fumaça com pneu bem quente e fumaça iluminada à noite (sem a mancha preta).</div>
+    <div class="news">Novo na v2.9: mapa Cidade (aberto, 1,8 × 1,4 km: centro com avenidas e cruzamentos, Parque Central com lago, rotatória com chafariz, orla com mar e barcos, serra cheia de curvas, estacionamento e pátio para drift, trânsito e carros estacionados), horário (dia, fim de tarde, noite) e clima (nublado, chuva com pista molhada, neblina), modo Livre sem tempo, modo Online com outra pessoa (cada um no seu aparelho, PC ou celular, com a própria câmera) e som com distância, lado esquerdo/direito e Doppler.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
 
@@ -213,6 +218,15 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
         <button data-mode="drift"><b>Drift</b><small>pontos por ângulo e velocidade, 2 min</small></button>
         <button data-mode="tempo"><b>Contra o relógio</b><small>3 voltas, recorde salvo</small></button>
         <button data-mode="duelo"><b>2 jogadores</b><small>corrida de 3 voltas, mesma tela</small></button>
+        <button data-mode="livre"><b>Livre</b><small>sem tempo, roda à vontade</small></button>
+        <button data-mode="online"><b>Online</b><small>com outra pessoa, cada um no seu aparelho</small></button>
+      </div>
+      <div id="onBox" class="hidden">
+        <h3>Sala online</h3>
+        <div class="onRow"><button id="onCreate">Criar sala</button><input id="onCode" maxlength="5" placeholder="CÓDIGO" autocomplete="off" spellcheck="false" aria-label="Código da sala"><button id="onJoin">Entrar</button><button id="onLeave" class="hidden">Sair</button></div>
+        <div id="onStatus" class="onStatus">Crie uma sala e passe o código, ou digite o código de quem criou.</div>
+        <h3>Partida online <span class="hint">quem cria a sala escolhe a pista e o modo</span></h3>
+        <div class="seg small"><button data-omode="livre">Livre</button><button data-omode="drift">Drift 2 min</button><button data-omode="corrida">Corrida 3 voltas</button></div>
       </div>
       <h3>Pneus</h3>
       <div class="seg">
@@ -228,6 +242,15 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
       <div class="seg small"><button data-wear="0">Desligado</button><button data-wear="1">Ligado</button></div>
       <h3>Pista</h3>
       <div id="tracks"></div>
+      <div id="cityBox" class="hidden">
+        <h3>Horário na cidade</h3>
+        <div class="seg small"><button data-hour="dia">Dia</button><button data-hour="tarde">Fim de tarde</button><button data-hour="noite">Noite</button></div>
+        <h3>Trânsito</h3>
+        <div class="seg small"><button data-traffic="1">Ligado</button><button data-traffic="0">Desligado</button></div>
+      </div>
+      <div id="wxBox"><h3>Clima</h3>
+        <div class="seg small"><button data-weather="limpo">Limpo</button><button data-weather="nublado">Nublado</button><button data-weather="chuva">Chuva</button><button data-weather="neblina">Neblina</button></div>
+      </div>
       <div id="p2box" class="hidden"><h3>Carro do jogador 2</h3><div class="seg small" id="p2cars"></div></div>
       <div class="carChip">Seu carro: <b id="playCar"></b><button data-go="garage">Trocar</button></div>
       <button id="play" class="cta">ACELERAR</button>
@@ -276,6 +299,7 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
           <div><b>Jogador 2</b><kbd>↑</kbd> acelerar <kbd>↓</kbd> freio/ré <kbd>←</kbd><kbd>→</kbd> direção <kbd>Shift</kbd> direito freio de mão</div>
           <div><b>Controle (gamepad)</b>analógico esquerdo direção, <kbd>RT</kbd> acelerar, <kbd>LT</kbd> frear, <kbd>A</kbd> ou <kbd>RB</kbd> freio de mão</div>
           <div><b>Geral</b><kbd>Esc</kbd> pausa/voltar <kbd>R</kbd> reiniciar <kbd>M</kbd> som <kbd>T</kbd> assistências</div>
+          <div><b>Cidade</b>preso ou capotado em algum canto? Fique acelerando parado por 2 s e o carro volta para a rua mais próxima.</div>
         </div>
       </div>
     </div>
@@ -297,6 +321,7 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
   <div class="combo" id="combo1"><div class="pts" id="comboPts1">0</div><span class="mul" id="comboMul1">x1</span> <span class="ang" id="comboAng1"></span></div>
   <div class="combo" id="combo2"><div class="pts" id="comboPts2">0</div><span class="mul" id="comboMul2">x1</span> <span class="ang" id="comboAng2"></span></div>
   <div class="bank" id="bank1"></div><div class="bank" id="bank2"></div>
+  <div id="rival" class="hidden"></div>
   <div class="panel p1"><div class="lbl" id="lap1"></div><div class="score" id="score1">0</div><div class="spd"><b id="spd1">0</b><small>km/h</small><i id="gear1">N</i></div><div class="rpm"><div id="rpm1"></div></div><div class="drv"><div class="tyre" id="tyre1"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT1"></span><button class="aid" id="aid1" title="Assistências (T)"></button><span class="lamps" id="lamps1"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
   <div class="panel p2"><div class="lbl" id="lap2"></div><div class="score" id="score2">0</div><div class="spd"><b id="spd2">0</b><small>km/h</small><i id="gear2">N</i></div><div class="rpm"><div id="rpm2"></div></div><div class="drv"><div class="tyre" id="tyre2"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT2"></span><button class="aid" id="aid2" title="Assistências (T)"></button><span class="lamps" id="lamps2"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
   <canvas id="minimap" width="400" height="280"></canvas>
@@ -320,6 +345,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=2.8.0"></script>
+<script type="module" src="js/main.js?v=2.9.0"></script>
 </body>
 </html>
