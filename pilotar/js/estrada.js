@@ -1,6 +1,6 @@
 // Estrada: rodovia reta sem fim, 3 faixas por sentido com canteiro de concreto no meio.
 // O eixo da pista é y = 0 e ela corre ao longo de x. Quem vai para +x anda no lado y > 0 (mão direita).
-import { GRIP } from './city.js?v=3.4';
+import { GRIP } from './city.js?v=3.5';
 
 export const HW = { med: 0.4, lane: 3.6, in: 1, out: 11.8, edge: 14.3, rail: 14.5 };
 export const LANE_Y = [2.8, 6.4, 10];               // centro das faixas (da esquerda/rápida para a direita/lenta)
