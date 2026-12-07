@@ -7,8 +7,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=3.2';
-import { buildCity } from './city3d.js?v=3.2';
+import { rng } from './tracks.js?v=3.3';
+import { buildCity } from './city3d.js?v=3.3';
+import { buildHighway } from './estrada3d.js?v=3.3';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -183,8 +184,9 @@ export class World {
     const tile = T.theme === 'tarde' ? 8 : 24;
     gTex.repeat.set((W + 400) / tile, (H + 400) / tile);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 400, H + 400), new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.95 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0, cy); ground.receiveShadow = true; S.add(ground);
-    if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill });
+    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0, cy); ground.receiveShadow = true; S.add(ground); this.ground = ground;
+    if (T.hwy) this.cityFx = buildHighway(this, T, { canvasTex, noiseFill });
+    else if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill });
     else if (T.arena) this.buildArena(T); else this.buildRoad(T);
     this.rain = th.rain ? new Rain(S, this.q === 'alto' ? 3200 : this.q === 'medio' ? 2000 : 1000) : null;
     // marcas de pneu e fumaça
