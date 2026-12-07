@@ -88,6 +88,7 @@ body.lite .card{backdrop-filter:none;background:rgba(16,13,10,.93)}
 .arrow{width:44px;height:44px;flex:none;border-radius:50%;border:1px solid var(--stroke);background:rgba(255,255,255,.05);font:900 22px/1 Inter}
 .arrow:hover{border-color:var(--amber);color:var(--amber-l)}
 .bars{display:grid;gap:7px;margin:14px 0 10px}
+.seg.tires{flex-wrap:wrap}.seg.tires button{flex:1 1 30%;padding:7px 4px;font-size:12px}
 .bars div{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
 .bars i{height:6px;border-radius:3px;background:#2a231b;overflow:hidden}.bars i::after{content:'';display:block;height:100%;width:var(--v);background:linear-gradient(90deg,var(--amber),var(--amber-l));transition:width .45s}
 .sheet{width:100%;border-collapse:collapse;font-size:12.5px}.sheet td{padding:5px 0;border-bottom:1px solid var(--stroke)}.sheet td:first-child{color:var(--muted)}.sheet td:last-child{text-align:right}
@@ -197,25 +198,25 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 3.1</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 3.2</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v3.1</span>
+    <span class="ver mono">v3.2</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v3.1</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v3.2</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v3.1: física real dos carros. Curva de torque, marchas, diferencial e peso de verdade (0–100, 402 m e velocidade máxima batem com os números de fábrica), turbo com pressão de verdade (enche com o giro, tem atraso, alivia ao tirar o pé, a pressão aparece no painel), resistência do ar, pressão aerodinâmica e suspensão com mola e amortecedor de cada carro. Câmbio novo: no automático cada assistência troca de um jeito (Conforto suave, Esporte segura o giro e reduz freando, Drift/Desligado vão até o corte) e as reduções saem com punta-taco; opção de câmbio manual (E/Q, Y/B ou botões na tela; tecla G troca na pista). Mais sensação de velocidade: câmera que sobe e olha à frente com a velocidade, balança na aceleração e na freada, treme de leve em alta, na zebra e na terra, e linhas de vento acima de ~180 km/h. Na v3.0: Nissan GT-R (R35) com ronco de biturbo e tração integral ATTESA; Type R com assobio de turbo mais natural. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
+    <div class="news">Novo na v3.2: rodas com rotação própria e pneu de verdade no chão (o pneu escorrega, patina e trava conforme a força em cada roda, com ABS e controle de tração atuando no deslizamento). Mais aderência: os carros grudam bem mais nas curvas e rodam muito menos. Tipos de pneu por carro na Garagem: Rua, Esportivo, Semi-slick, Slick e Drift, cada um com aderência, faixa de temperatura e desgaste próprios. Freio de mão trava as rodas traseiras de verdade (desacopla a embreagem) e para o carro bem mais rápido. Ré consertada: só engata com o carro parado e segurando o freio, e acelerar sai na hora. Diferencial aberto com a roda de dentro patinando de verdade e ESP que não briga mais com o volante em baixa. Na v3.1: física real dos carros (curva de torque, marchas, turbo, aerodinâmica e suspensão de cada carro), câmbio novo com punta-taco e opção manual, e mais sensação de velocidade. Na v3.0: Nissan GT-R (R35) com ronco de biturbo e tração integral ATTESA; Type R com assobio de turbo mais natural. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
     <div class="news warn hidden" id="gpuWarn">O navegador está desenhando o jogo pelo processador, sem usar a placa de vídeo, por isso fica lento. Ative a aceleração: no Chrome ou Edge, Configurações › Sistema › “Usar aceleração de gráficos quando disponível”, e reinicie o navegador. Em PCs de faculdade ou empresa isso às vezes vem bloqueado.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
@@ -276,6 +277,8 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
       <div class="gName"><button class="arrow" id="gPrev" aria-label="Carro anterior">‹</button><div><small id="gBrand"></small><b id="gModel"></b><span class="tag" id="gTag"></span></div><button class="arrow" id="gNext" aria-label="Próximo carro">›</button></div>
       <div class="bars" id="gBars"></div>
       <table class="sheet" id="gSheet"></table>
+      <h3>Pneus <span class="hint" id="gTire"></span></h3>
+      <div class="seg small tires" id="gTires"></div>
       <h3>Pintura: <span id="gPaint" style="color:var(--silver)"></span></h3>
       <div class="swatches" id="gPaints"></div>
       <button id="gPick" class="cta">SELECIONAR</button>
@@ -364,6 +367,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=3.1"></script>
+<script type="module" src="js/main.js?v=3.2"></script>
 </body>
 </html>

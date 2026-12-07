@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.1';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.1';
-import { World, LADDER } from './render.js?v=3.1';
-import { Snd } from './audio.js?v=3.1';
-import { CARS, carById } from './cars.js?v=3.1';
-import { GRIP, trafficStep, coastY } from './city.js?v=3.1';
-import { Net } from './net.js?v=3.1';
-const VER = '3.1';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.2';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.2';
+import { World, LADDER } from './render.js?v=3.2';
+import { Snd } from './audio.js?v=3.2';
+import { CARS, carById } from './cars.js?v=3.2';
+import { GRIP, trafficStep, coastY } from './city.js?v=3.2';
+import { Net } from './net.js?v=3.2';
+const VER = '3.2';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -19,7 +19,9 @@ const opt = { track: store.get('track', 'serra'), mode: store.get('mode', 'drift
 const ASSIST = { forte: 0.85, media: 0.6, desligada: 0.15 };
 // assistências (por tipo de pneu: no modo drift o padrão é sem controle de tração), pneus na largada e desgaste
 const aidOf = phys => store.get('aid_' + phys, phys === 'drift' ? 'drift' : 'esporte');
-opt.aid = aidOf(opt.phys); opt.tt = store.get('tt', 'ideal'); opt.wear = store.get('wear', false); opt.box = store.get('box', 'auto');
+opt.aid = aidOf(opt.phys); opt.tt = store.get('tt', 'ideal'); opt.wear = store.get('wear', false); opt.box = store.get('box', 'auto'); opt.tires = store.get('tires', {});
+const tireOf = d => opt.tires[d.id] || 'orig';
+const carSpec = d => withCompound(withTires(d.spec, opt.phys), d.spec, tireOf(d));   // acerto (drift/normal) + pneu escolhido na garagem
 // cidade e clima; online: modo da partida
 Object.assign(opt, { hour: store.get('hour', 'dia'), traffic: store.get('traffic', true), weather: store.get('weather', 'limpo'), omode: store.get('omode', 'livre') });
 const curCfg = () => ({ track: opt.track, omode: opt.omode, hour: opt.hour, weather: opt.weather, traffic: opt.traffic });
@@ -205,7 +207,7 @@ function start(fromNet) {
   const p1 = paintIdx(defs[0]), paints = [paintOf(defs[0]), two && (defs[1].id === defs[0].id ? paintOf(defs[1], p1 === 1 ? 0 : 1) : paintOf(defs[1]))];
   if (on) paints[1] = paintOf(rdef, Math.min(state.peer.paint || 0, rdef.paints.length - 1));
   Snd.setCars(defs); Snd.music(mode === 'tempo' ? 'volta' : 'drift');
-  state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], withTires(d.spec, opt.phys)); c.def = d; c.assist = ASSIST[opt.assist];
+  state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], carSpec(d)); c.def = d; c.assist = ASSIST[opt.assist];
     c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.manual = opt.box === 'manual'; c.warm(opt.tt === 'ideal'); return c; });
   state.views = state.cars.map((c, i) => world.addCar(c, c.def, paints[i]));
   state.scores = state.cars.map(() => new DriftScore());
@@ -391,7 +393,7 @@ function update(dt) {
     if (c.stuck > 2.5 && !T.arena) {
       if (T.city) { [c.x, c.y, c.h] = T.resetAt(c.x, c.y, c.h); msg('DE VOLTA À RUA', 1); }
       else { const n = c.si; c.x = T.X[n]; c.y = T.Y[n]; c.h = Math.atan2(T.TY[n], T.TX[n]); msg('DE VOLTA À PISTA', 1); }
-      c.vx = c.vy = c.r = 0; c.stuck = 0;
+      c.vx = c.vy = c.r = 0; c.stuck = 0; c.wF = c.wR = c.inF = c.inR = 0;
     }
   });
   if (on) netSend(dt);
@@ -449,7 +451,7 @@ function marks(c, ws, k, key, dt, demo) {
     } else prev[j] = null;
   });
 }
-const recKey = (kind, T, c) => kind + '_' + T.id + (c.def && c.def.id !== 'gt3rs' ? '_' + c.def.id : '') + (opt.phys === 'normal' && c.s.drive !== 'fwd' ? '_n' : '');   // recorde separado com pneus normais
+const recKey = (kind, T, c) => kind + '_' + T.id + (c.def && c.def.id !== 'gt3rs' ? '_' + c.def.id : '') + (opt.phys === 'normal' && c.s.drive !== 'fwd' ? '_n' : '') + (c.def && tireOf(c.def) !== 'orig' ? '_' + tireOf(c.def) : '');   // recorde separado com pneus normais
 function laps(c, dt) {
   const T = state.T, prev = c.prevSi ?? c.si; c.prevSi = c.si;
   if (prev > T.N * 0.8 && c.si < T.N * 0.2 && c.half) {
@@ -606,7 +608,7 @@ function makeCones(T) {
 }
 function demoStart() {
   const T = state.T = makeTrack(opt.mode === 'online' && Net.live && !Net.host && state.netCfg ? state.netCfg : curCfg()); world.build(T); Snd.setTheme(T.theme); perf.warm = 4;
-  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], withTires(d.spec, opt.phys)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i;
+  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], carSpec(d)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i;
   state.cars = [c]; state.views = [world.addCar(c, d, paintOf(d))]; state.scores = [new DriftScore()];
   makeCones(T);
   drawMinimap(true);
@@ -762,6 +764,10 @@ function garageFill() {
   $('gPaints').innerHTML = d.paints.map(([n, c, sw], i) => `<button class="sw${i === pi ? ' sel' : ''}" data-i="${i}" title="${n}" aria-label="${n}" style="background:${sw || '#' + c.toString(16).padStart(6, '0')}"></button>`).join('');
   $('gPaints').querySelectorAll('.sw').forEach(b => b.onclick = () => setPaint(+b.dataset.i));
   $('gPaint').textContent = d.paints[pi][0];
+  const ti = tireOf(d), tn = id => id === 'orig' ? `Original (${TIRES[d.spec.tire].name})` : TIRES[id].name;
+  $('gTire').textContent = ti === 'orig' ? `original de fábrica (${TIRES[d.spec.tire].name.toLowerCase()})` : TIRES[ti].txt;
+  $('gTires').innerHTML = TIRE_ORDER.map(id => `<button data-t="${id}" class="${id === ti ? 'sel' : ''}">${tn(id)}</button>`).join('');
+  $('gTires').querySelectorAll('button').forEach(b => b.onclick = () => { opt.tires[d.id] = b.dataset.t; store.set('tires', opt.tires); garageFill(); if (d.id === opt.car) demoStart(); });
   $('gPick').textContent = d.id === opt.car ? 'SELECIONADO ✓' : 'SELECIONAR';
 }
 function garageStep(d) { ui.gi = (ui.gi + d + CARS.length) % CARS.length; garageShow(); }
@@ -978,7 +984,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.1.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.2.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1003,6 +1009,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v3.1');
+  console.info('PILOTAR v3.2');
   requestAnimationFrame(frame);
 })();
