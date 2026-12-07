@@ -1,8 +1,8 @@
-import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=2.7.0';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.7.0';
-import { World } from './render.js?v=2.7.0';
-import { Snd } from './audio.js?v=2.7.0';
-import { CARS, carById } from './cars.js?v=2.7.0';
+import { Car, DriftScore, clamp, withTires, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=2.8.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.8.0';
+import { World } from './render.js?v=2.8.0';
+import { Snd } from './audio.js?v=2.8.0';
+import { CARS, carById } from './cars.js?v=2.8.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -299,10 +299,11 @@ function update(dt) {
   Snd.update(cs, state.two, dt, { x: cm.x, y: cm.y, halfW });
 }
 // fumaça e marcas de pneu: traseira no drift/freio de mão, rodas de tração quando patinam
+// (a patinação curtinha que o controle de tração deixa passar não marca o asfalto)
 function tireFx(c, dt, demo) {
   const sp = clamp(c.speed / 6, 0, 1), burn = c.spin > 0.4 && c.speed < 6 ? c.spin * 0.8 : 0;
-  const kr = clamp(Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + (c.fwd ? 0 : c.spin * 0.9) + (c.input.hb && c.speed > 3 ? 0.7 : 0) + (c.lockR ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? 0 : burn);
-  const kf = clamp((c.fwd ? c.spin * 0.9 : 0) + Math.max(0, Math.abs(c.slipF) - 0.2) * 1.5 + (c.lockF ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? burn : 0);
+  const kr = clamp(Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + (c.fwd ? 0 : Math.max(0, c.spin - 0.15) * 1.1) + (c.input.hb && c.speed > 3 ? 0.7 : 0) + (c.lockR ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? 0 : burn);
+  const kf = clamp((c.fwd ? Math.max(0, c.spin - 0.15) * 1.1 : 0) + Math.max(0, Math.abs(c.slipF) - 0.2) * 1.5 + (c.lockF ? 0.8 : 0), 0, 1.2) * sp + (c.fwd ? burn : 0);
   marks(c, c.rearWheels(), kr, 'rw', dt, demo); marks(c, c.frontWheels(), kf, 'fw', dt, demo);
   if (c.offroad && c.speed > 3) {   // rodando na terra/grama: as rodas levantam poeira mesmo sem patinar
     const kd = clamp((c.speed - 3) / 14, 0, 1) * 0.6;
@@ -313,7 +314,7 @@ function marks(c, ws, k, key, dt, demo) {
   const prev = c[key] || (c[key] = [null, null]), rear = key === 'rw';
   ws.forEach((w, j) => {
     // fumaça vem da superfície quente do pneu: frio só deixa marca; muito quente fumega até sem escorregar (na terra é poeira)
-    const hs = tireSmoke(c.tires[(rear ? 2 : 0) + j]), ks = c.offroad ? k : Math.max(k * hs * 1.3, (hs - 0.55) * 0.35);
+    const hs = tireSmoke(c.tires[(rear ? 2 : 0) + j]), ks = c.offroad ? k : Math.max(k * hs * 1.9, (hs - 0.5) * 0.55);
     if (ks > 0.04) world.smoke.tire(c, j, rear, demo ? ks * 0.8 : ks, dt, c.offroad ? 1 : 0);
     if (k > (demo ? 0.1 : 0.08)) {
       const p = prev[j]; if (p) world.skids.add(p[0], p[1], w[0], w[1], demo ? 0.4 : Math.min(0.75, 0.25 + k * 0.45));
@@ -636,7 +637,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.7.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.8.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = start; $('resume').onclick = () => togglePause(); $('restart').onclick = start; $('tomenu').onclick = toMenu; $('again').onclick = start; $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -653,7 +654,7 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
-  window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, version: '2.7.0' };
-  console.info('PILOTAR v2.7.0');
+  window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, version: '2.8.0' };
+  console.info('PILOTAR v2.8.0');
   requestAnimationFrame(frame);
 })();
