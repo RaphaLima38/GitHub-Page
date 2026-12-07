@@ -1,4 +1,4 @@
-import { buildCity } from './city.js?v=3.0';
+import { buildCity } from './city.js?v=3.1';
 // Pistas: cada uma é uma linha central (fechada) com largura de pista, área de escape e muro.
 // O pátio é uma arena livre com muros e cones. Tudo em metros; x para a direita, y para baixo.
 
@@ -59,6 +59,7 @@ function finish(T) {
     if (on && !run) run = { i0: i, side: Math.sign(k) };
     if ((!on || i === N) && run) { if (i - run.i0 > 6) T.kerbs.push({ ...run, i1: i - 1 }); run = null; }
   }
+  T.kerbAt = new Uint8Array(N); for (const k of T.kerbs) for (let i = k.i0; i <= k.i1; i++) T.kerbAt[i % N] = 1;
   return T;
 }
 

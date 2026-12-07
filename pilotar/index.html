@@ -132,7 +132,9 @@ body.playing #hud{display:block}
 .panel.p1{left:16px}.panel.p2{right:16px;display:none}#hud.two .panel.p2{display:block}#hud.two #minimap{display:none}
 .panel .lbl{font:600 11px Inter;color:var(--muted)}.panel .score{font:italic 900 24px Inter}
 .spd{display:flex;align-items:baseline;gap:6px;margin-top:4px}.spd b{font:italic 900 40px/1 Inter}.spd small{color:var(--muted);font:600 11px 'JetBrains Mono'}.spd i{font:700 20px 'JetBrains Mono';color:var(--amber-l);font-style:normal;margin-left:auto}
-.rpm{height:5px;background:#2a231b;border-radius:3px;overflow:hidden;margin-top:6px}.rpm div{height:100%;width:0;background:linear-gradient(90deg,#3ddc6b,#f5a524 70%,#ff4a3d)}.rpm div.red{filter:brightness(1.4)}
+.rpm{height:5px;background:#2a231b;border-radius:3px;overflow:hidden;margin-top:6px}.rpm div{height:100%;width:0;background:linear-gradient(90deg,#3ddc6b,#f5a524 70%,#ff4a3d)}.rpm div.red{filter:brightness(1.4)}.rpm div.shift{animation:blink .12s steps(2) infinite}
+.spd em{font:700 11px 'JetBrains Mono';color:var(--muted);font-style:normal;margin-left:auto}.spd em.on{color:var(--amber-l)}.spd em:empty{display:none}.spd em+i{margin-left:8px}
+.spd i.man::after{content:'M';font-size:10px;vertical-align:super;margin-left:2px;color:var(--muted)}.spd i.deny{color:#ff4a3d;animation:blink .15s steps(2) infinite}
 .p2 .lbl,.p2 .spd{justify-content:flex-end;text-align:right}
 .drv{display:flex;align-items:center;gap:7px;margin-top:7px}.p2 .drv{justify-content:flex-end}
 .tyre{display:grid;grid-template-columns:8px 8px;gap:2px 9px}.tyre i{width:8px;height:12px;border-radius:3px;background:#3ddc6b;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);transition:box-shadow .3s}.tyre i.smk{box-shadow:0 0 7px 2px rgba(255,255,255,.7)}
@@ -165,6 +167,10 @@ body.mobile.playing #touch{display:block}
 #pGas{right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));width:92px;height:140px}
 #pBrake{right:calc(max(16px,env(safe-area-inset-right)) + 104px);bottom:max(18px,env(safe-area-inset-bottom));width:86px;height:96px}
 #pHb{right:calc(max(16px,env(safe-area-inset-right)) + 104px);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 106px);width:86px;height:56px}
+#pUp{right:max(16px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 152px);width:92px;height:50px}
+#pDn{right:calc(max(16px,env(safe-area-inset-right)) + 104px);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 174px);width:86px;height:46px}
+#pUp,#pDn{display:none;font-size:11px}body.man #pUp,body.man #pDn{display:flex}
+#speedFx{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,rgba(0,0,0,.6) 100%)}
 #pauseBtn{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:12px;pointer-events:auto;background:var(--panel);border:1px solid var(--stroke);font-weight:900}
 /* modos de toque */
 #btnL,#btnR,#wheel,#recal{display:none}
@@ -191,25 +197,25 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 3.0</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 3.1</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v3.0</span>
+    <span class="ver mono">v3.1</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v3.0</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v3.1</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v3.0: Nissan GT-R (R35) na garagem. V6 3.8 biturbo com ronco comparado a gravações reais de GT-R com escape de titânio: turbo que enche de verdade, flutter "tchu tchu tchu" ao tirar o pé (muda conforme a pressão que o turbo tinha), estouros graves e controle de largada segurando ~4.000 rpm; tração integral ATTESA (a frente recebe força quando a traseira chega no limite: largada mais forte do jogo e muito estável na curva) e, no modo drift, ele desliza rápido sem rodar, com a frente puxando para fora se exagerar no acelerador. O Civic Type R ganhou um assobio de turbo mais natural e discreto. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
+    <div class="news">Novo na v3.1: física real dos carros. Curva de torque, marchas, diferencial e peso de verdade (0–100, 402 m e velocidade máxima batem com os números de fábrica), turbo com pressão de verdade (enche com o giro, tem atraso, alivia ao tirar o pé, a pressão aparece no painel), resistência do ar, pressão aerodinâmica e suspensão com mola e amortecedor de cada carro. Câmbio novo: no automático cada assistência troca de um jeito (Conforto suave, Esporte segura o giro e reduz freando, Drift/Desligado vão até o corte) e as reduções saem com punta-taco; opção de câmbio manual (E/Q, Y/B ou botões na tela; tecla G troca na pista). Mais sensação de velocidade: câmera que sobe e olha à frente com a velocidade, balança na aceleração e na freada, treme de leve em alta, na zebra e na terra, e linhas de vento acima de ~180 km/h. Na v3.0: Nissan GT-R (R35) com ronco de biturbo e tração integral ATTESA; Type R com assobio de turbo mais natural. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
     <div class="news warn hidden" id="gpuWarn">O navegador está desenhando o jogo pelo processador, sem usar a placa de vídeo, por isso fica lento. Ative a aceleração: no Chrome ou Edge, Configurações › Sistema › “Usar aceleração de gráficos quando disponível”, e reinicie o navegador. Em PCs de faculdade ou empresa isso às vezes vem bloqueado.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
@@ -240,6 +246,9 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
       <h3>Assistências <span class="hint">troque na pista: tecla T ou botão no painel</span></h3>
       <div class="seg small"><button data-aid="conforto">Conforto</button><button data-aid="esporte">Esporte</button><button data-aid="drift">Drift</button><button data-aid="off">Desligado</button></div>
       <div class="tag aidInfo">Conforto: controle de tração e estabilidade seguram o carro. Esporte: deixa escorregar um pouco. Drift: só o ABS. Desligado: nem ABS (freando forte, a roda trava).</div>
+      <h3>Câmbio <span class="hint">troque na pista: tecla G</span></h3>
+      <div class="seg small"><button data-box="auto">Automático</button><button data-box="manual">Manual</button></div>
+      <div class="tag aidInfo">Automático: cada assistência troca de um jeito (Conforto troca cedo e suave; Esporte segura o giro e reduz freando; Drift e Desligado vão até o corte). Manual: você troca (E/Q, Y/B no controle) e a redução já sai com punta-taco.</div>
       <h3>Pneus na largada</h3>
       <div class="seg small"><button data-tt="ideal">Na temperatura ideal</button><button data-tt="frio">Frios (esquentam andando)</button></div>
       <h3>Desgaste dos pneus</h3>
@@ -302,10 +311,10 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
           <div class="seg small" style="margin-top:8px"><button id="autoGas">Acelerador automático</button></div>
           <div class="tag" style="margin-top:6px">Com um controle Bluetooth conectado, os comandos de toque somem e o controle assume.</div></div>
         <div class="keys">
-          <div><b>Jogador 1</b><kbd>W</kbd> acelerar <kbd>S</kbd> freio/ré <kbd>A</kbd><kbd>D</kbd> direção <kbd>Espaço</kbd> freio de mão</div>
-          <div><b>Jogador 2</b><kbd>↑</kbd> acelerar <kbd>↓</kbd> freio/ré <kbd>←</kbd><kbd>→</kbd> direção <kbd>Shift</kbd> direito freio de mão</div>
-          <div><b>Controle (gamepad)</b>analógico esquerdo direção, <kbd>RT</kbd> acelerar, <kbd>LT</kbd> frear, <kbd>A</kbd> ou <kbd>RB</kbd> freio de mão</div>
-          <div><b>Geral</b><kbd>Esc</kbd> pausa/voltar <kbd>R</kbd> reiniciar <kbd>M</kbd> som <kbd>T</kbd> assistências</div>
+          <div><b>Jogador 1</b><kbd>W</kbd> acelerar <kbd>S</kbd> freio/ré <kbd>A</kbd><kbd>D</kbd> direção <kbd>Espaço</kbd> freio de mão <kbd>E</kbd><kbd>Q</kbd> sobe/reduz marcha</div>
+          <div><b>Jogador 2</b><kbd>↑</kbd> acelerar <kbd>↓</kbd> freio/ré <kbd>←</kbd><kbd>→</kbd> direção <kbd>Shift</kbd> direito freio de mão <kbd>.</kbd><kbd>,</kbd> sobe/reduz marcha</div>
+          <div><b>Controle (gamepad)</b>analógico esquerdo direção, <kbd>RT</kbd> acelerar, <kbd>LT</kbd> frear, <kbd>A</kbd> ou <kbd>RB</kbd> freio de mão, <kbd>Y</kbd>/<kbd>B</kbd> sobe/reduz marcha</div>
+          <div><b>Geral</b><kbd>Esc</kbd> pausa/voltar <kbd>R</kbd> reiniciar <kbd>M</kbd> som <kbd>T</kbd> assistências <kbd>G</kbd> câmbio automático/manual</div>
           <div><b>Cidade</b>preso ou capotado em algum canto? Fique acelerando parado por 2 s e o carro volta para a rua mais próxima.</div>
         </div>
       </div>
@@ -322,6 +331,7 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
   <div class="hints mono" id="hints"></div>
 </div>
 
+<div id="speedFx"></div>
 <div id="hud" class="one">
   <div id="top"><div id="timer"></div><div id="lights"><i></i><i></i><i></i><i></i><i></i></div></div>
   <div id="msg"></div>
@@ -329,8 +339,8 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
   <div class="combo" id="combo2"><div class="pts" id="comboPts2">0</div><span class="mul" id="comboMul2">x1</span> <span class="ang" id="comboAng2"></span></div>
   <div class="bank" id="bank1"></div><div class="bank" id="bank2"></div>
   <div id="rival" class="hidden"></div><div id="fps" class="hidden mono"></div>
-  <div class="panel p1"><div class="lbl" id="lap1"></div><div class="score" id="score1">0</div><div class="spd"><b id="spd1">0</b><small>km/h</small><i id="gear1">N</i></div><div class="rpm"><div id="rpm1"></div></div><div class="drv"><div class="tyre" id="tyre1"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT1"></span><button class="aid" id="aid1" title="Assistências (T)"></button><span class="lamps" id="lamps1"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
-  <div class="panel p2"><div class="lbl" id="lap2"></div><div class="score" id="score2">0</div><div class="spd"><b id="spd2">0</b><small>km/h</small><i id="gear2">N</i></div><div class="rpm"><div id="rpm2"></div></div><div class="drv"><div class="tyre" id="tyre2"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT2"></span><button class="aid" id="aid2" title="Assistências (T)"></button><span class="lamps" id="lamps2"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
+  <div class="panel p1"><div class="lbl" id="lap1"></div><div class="score" id="score1">0</div><div class="spd"><b id="spd1">0</b><small>km/h</small><em class="psi" id="psi1"></em><i id="gear1">N</i></div><div class="rpm"><div id="rpm1"></div></div><div class="drv"><div class="tyre" id="tyre1"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT1"></span><button class="aid" id="aid1" title="Assistências (T)"></button><span class="lamps" id="lamps1"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
+  <div class="panel p2"><div class="lbl" id="lap2"></div><div class="score" id="score2">0</div><div class="spd"><b id="spd2">0</b><small>km/h</small><em class="psi" id="psi2"></em><i id="gear2">N</i></div><div class="rpm"><div id="rpm2"></div></div><div class="drv"><div class="tyre" id="tyre2"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT2"></span><button class="aid" id="aid2" title="Assistências (T)"></button><span class="lamps" id="lamps2"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
   <canvas id="minimap" width="400" height="280"></canvas>
 </div>
 
@@ -348,10 +358,12 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
   <div class="pedal" id="pHb" data-k="hb">FREIO DE MÃO</div>
   <div class="pedal" id="pBrake" data-k="brake">FREIO</div>
   <div class="pedal" id="pGas" data-k="gas">ACELERAR</div>
+  <div class="pedal" id="pUp" data-k="up">MARCHA +</div>
+  <div class="pedal" id="pDn" data-k="dn">MARCHA −</div>
   <button id="pauseBtn" aria-label="Pausa">❚❚</button>
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=3.0"></script>
+<script type="module" src="js/main.js?v=3.1"></script>
 </body>
 </html>

@@ -1,11 +1,11 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR } from './physics.js?v=3.0';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR } from './physics.js?v=3.1';
 
 export const CARS = [
   {
     id: 'gt3rs', name: 'Porsche 911 GT3 RS', brand: 'Porsche', short: 'GT3 RS', year: 2023, tag: 'Rei das curvas',
     model: 'assets/gt3rs.glb', sound: 'gt3rs', spec: SPEC, whine: 1,
-    sheet: [['Motor', '4.0 boxer 6, aspirado'], ['Potência', '525 cv a 8.500 rpm'], ['Corte de giro', '9.000 rpm'], ['Tração', 'traseira'], ['Câmbio', 'PDK, trocas em 50 ms'], ['Peso', '1.430 kg']],
+    sheet: [['Motor', '4.0 boxer 6, aspirado'], ['Potência', '525 cv a 8.500 rpm'], ['Torque', '465 N·m a 6.300 rpm'], ['0–100 km/h', '3,2 s · máxima 296 km/h'], ['Corte de giro', '9.000 rpm'], ['Tração', 'traseira'], ['Câmbio', 'PDK, trocas em 50 ms'], ['Peso', '1.430 kg']],
     bars: { Potência: 0.95, Aderência: 0.8, Drift: 0.95, Estabilidade: 0.55 },
     look: {
       paint: /carPaint/, glass: n => /glass/i.test(n) && !/blackGlass/.test(n), brake: /brakelight|taillight_running/, head: /headlight_high|led_lights/,
@@ -18,7 +18,7 @@ export const CARS = [
   {
     id: 'typer', name: 'Honda Civic Type R', brand: 'Honda', short: 'Type R', year: 2023, tag: 'Feito para a pista',
     model: 'assets/civic-type-r.glb', sound: 'typer', spec: SPEC_TYPER, whine: 0,
-    sheet: [['Motor', 'K20C1 2.0 turbo, 4 cilindros'], ['Potência', '329 cv a 6.500 rpm'], ['Corte de giro', '7.000 rpm'], ['Tração', 'dianteira'], ['Câmbio', 'manual de 6 marchas'], ['Peso', '1.430 kg']],
+    sheet: [['Motor', 'K20C1 2.0 turbo, 4 cilindros'], ['Potência', '329 cv a 6.500 rpm'], ['Torque', '420 N·m de 2.600 a 4.000 rpm'], ['Turbo', 'até 25 psi (1,7 bar)'], ['0–100 km/h', '5,4 s · máxima 275 km/h'], ['Corte de giro', '7.000 rpm'], ['Tração', 'dianteira'], ['Câmbio', 'manual de 6 marchas'], ['Peso', '1.430 kg']],
     bars: { Potência: 0.7, Aderência: 0.9, Drift: 0.35, Estabilidade: 0.9 },
     look: {
       paint: /Paint_Material/, glass: n => /Window_Material/.test(n), brake: /RED_GLASS/, head: /LightA_Material/, headSoft: true, glassOpacity: 0.95,
@@ -31,7 +31,7 @@ export const CARS = [
   {
     id: 'c63', name: 'Mercedes-Benz C63 AMG', brand: 'Mercedes-AMG', short: 'C63 AMG', year: 2008, tag: 'V8 6.2 aspirado',
     model: 'assets/c63-amg.glb', sound: 'c63', spec: SPEC_C63, whine: 0,
-    sheet: [['Motor', 'M156 6.2 V8, aspirado'], ['Potência', '457 cv a 6.800 rpm'], ['Corte de giro', '7.200 rpm'], ['Tração', 'traseira'], ['Câmbio', 'AMG SPEEDSHIFT de 7 marchas'], ['Peso', '1.730 kg']],
+    sheet: [['Motor', 'M156 6.2 V8, aspirado'], ['Potência', '457 cv a 6.800 rpm'], ['Torque', '600 N·m a 5.000 rpm'], ['0–100 km/h', '4,5 s · máxima 250 km/h (limitada)'], ['Corte de giro', '7.200 rpm'], ['Tração', 'traseira'], ['Câmbio', 'AMG SPEEDSHIFT de 7 marchas'], ['Peso', '1.730 kg']],
     bars: { Potência: 0.85, Aderência: 0.7, Drift: 0.9, Estabilidade: 0.6 },
     look: {
       paint: /^c63color$/, glass: n => n === 'vidrio', brake: /^c63luz_tras$/, brakeSoft: true, head: /^c63luz$/, headSoft: true, covers: /^c63luz2/,
@@ -44,7 +44,7 @@ export const CARS = [
   {
     id: 'gtr', name: 'Nissan GT-R', brand: 'Nissan', short: 'GT-R', year: 2017, tag: 'Godzilla, tração integral',
     model: 'assets/gtr-r35.glb', sound: 'gtr', spec: SPEC_GTR, whine: 1.4,   // o câmbio no eixo traseiro (GR6) assobia
-    sheet: [['Motor', 'VR38DETT 3.8 V6 biturbo'], ['Potência', '570 cv a 6.800 rpm'], ['Corte de giro', '7.100 rpm'], ['Tração', 'integral ATTESA E-TS (até 50% na frente)'], ['Câmbio', 'dupla embreagem de 6 marchas'], ['Peso', '1.752 kg']],
+    sheet: [['Motor', 'VR38DETT 3.8 V6 biturbo'], ['Potência', '570 cv a 6.800 rpm'], ['Torque', '637 N·m de 3.300 a 5.800 rpm'], ['Turbo', 'dois, até 14,5 psi (1 bar)'], ['0–100 km/h', '2,9 s · máxima 315 km/h'], ['Corte de giro', '7.100 rpm'], ['Tração', 'integral ATTESA E-TS (até 50% na frente)'], ['Câmbio', 'dupla embreagem de 6 marchas'], ['Peso', '1.752 kg']],
     bars: { Potência: 1, Aderência: 0.78, Drift: 0.75, Estabilidade: 0.95 },
     look: {
       paint: /^CarPaint$/, glass: n => n === 'Glass', brake: /^(Red_Light|Light\.001)$/, head: /^Light$/, covers: /^(LensGlass|Glass\.001)$/,

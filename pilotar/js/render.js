@@ -7,8 +7,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=3.0';
-import { buildCity } from './city3d.js?v=3.0';
+import { rng } from './tracks.js?v=3.1';
+import { buildCity } from './city3d.js?v=3.1';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -411,8 +412,10 @@ export class World {
     const c = v.car;
     v.root.position.set(c.x, 0, c.y); v.root.rotation.y = Math.PI / 2 - c.h;
     // balanço da carroceria (inclina na curva, mergulha na freada)
-    v.body.rotation.x += (-c.ax * 0.0032 - v.body.rotation.x) * Math.min(1, dt * 8);
-    v.body.rotation.z += (-c.ay * 0.0042 - v.body.rotation.z) * Math.min(1, dt * 8);
+    // (graus por g de cada carro, um pouco exagerado para aparecer de cima; ax/ay já vêm da suspensão com mola e amortecedor)
+    const su = c.s.susp || [1.8, 0.6, 1.5, 1.0], kd = Math.PI / 180 / 9.81 * 1.6;
+    v.body.rotation.x += (-c.ax * su[3] * kd - v.body.rotation.x) * Math.min(1, dt * 14);
+    v.body.rotation.z += (-c.ay * su[2] * kd - v.body.rotation.z) * Math.min(1, dt * 14);
     for (const p of v.pivots) {
       if (p.front) p.steer.rotation.y = -c.delta;
       p.spin.rotation.x = p.driven ? c.wheelSpin : c.wheelRoll;
@@ -432,8 +435,15 @@ export class World {
       tx = (a.x + b.x) / 2; ty = (a.y + b.y) / 2;
       th = Math.max(80, Math.hypot(a.x - b.x, a.y - b.y) * 1.2 + 50);
     } else {
-      tx = c0.x + c0.vx * 0.55; ty = c0.y + c0.vy * 0.55;
-      th = (62 + Math.min(45, c0.speed * 0.8)) * (this.zoom || 1);
+      // rápido: a câmera sobe (vê mais pista) e olha à frente, sem deixar o carro sair do quadro
+      const v = c0.speed, ch = Math.cos(c0.h), sh = Math.sin(c0.h);
+      th = (62 + Math.min(72, v * 0.85)) * (this.zoom || 1);
+      const lead = Math.min(0.24, 0.4 * 0.287 * th / Math.max(v, 1)) + 1 / 3.2;   // (+ o atraso do seguimento da câmera)
+      // balanço: acelerando a câmera fica para trás (o carro "foge" para a frente); freando ela avança
+      const ax = clamp(c0.ax || 0, -15, 12), cm0 = this.cam;
+      cm0.sw = (cm0.sw || 0) + (-ax * 0.32 - (cm0.sw || 0)) * Math.min(1, dt * 2.5);
+      tx = c0.x + c0.vx * lead + ch * cm0.sw; ty = c0.y + c0.vy * lead + sh * cm0.sw;
+      th += Math.max(0, ax) * 0.7;
     }
     if (this.menuShift) { const vw = 2 * th * Math.tan(16 * Math.PI / 180) * this.camera.aspect; tx -= vw * 0.2; }
     const cm = this.cam;
@@ -441,7 +451,13 @@ export class World {
     const k = Math.min(1, dt * 3.2);
     cm.x += (tx - cm.x) * k; cm.y += (ty - cm.y) * k; cm.h += (th - cm.h) * Math.min(1, dt * 1.6);
     const shake = this.shake || 0; this.shake = Math.max(0, shake - dt * 3);
-    const sx = (Math.random() - 0.5) * shake, sy = (Math.random() - 0.5) * shake;
+    // tremor contínuo (suave): alta velocidade, zebra e terra/grama
+    const sp = two ? 0 : c0.speed, rum = two ? 0 : Math.max(0, sp - 40) * 0.006 + (c0.kerb ? 0.3 : 0) * Math.min(1, sp / 15) + (c0.offroad || 0) * 0.22 * Math.min(1, sp / 15);
+    const tt = this.tt = (this.tt || 0) + dt;
+    const sx = (Math.random() - 0.5) * shake + rum * (Math.sin(tt * 37) + Math.sin(tt * 59 + 1.3)) * 0.5;
+    const sy = (Math.random() - 0.5) * shake + rum * (Math.sin(tt * 43 + 2.1) + Math.sin(tt * 67)) * 0.5;
+    if (!this.lines || this.lines.mesh.parent !== this.scene) { if (this.lines) this.lines.dispose(); this.lines = new SpeedLines(this.scene); }
+    this.lines.update(dt, two ? null : c0, cm.x, cm.y, cm.h);
     this.camera.position.set(cm.x + sx, cm.h, cm.y + cm.h * 0.24 + sy);
     this.camera.lookAt(cm.x + sx, 0, cm.y + sy);
     // sol e sombra acompanham a câmera
@@ -499,6 +515,40 @@ export class World {
     if (wide) cam.setViewOffset(w, h, -w * Math.max(0.21, Math.min(0.27, 230 / w)), 0, w, h); else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
     this.renderer.toneMappingExposure = 1;
     this.renderer.render(sr.scene, cam);
+  }
+}
+
+// ---------------------------------------------------------------- linhas de vento (acima de ~180 km/h)
+// riscos finos parados no mundo, esticados na direção do movimento: o carro passa por eles e dá a noção de velocidade
+class SpeedLines {
+  constructor(scene, n = 70) {
+    this.n = n; this.p = Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, l: 1, a: 0 }));
+    this.mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
+    this.mesh = new THREE.InstancedMesh(g, this.mat, n); this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; this.mesh.visible = false;
+    this.o = new THREE.Object3D(); this.fresh = true; scene.add(this.mesh);
+  }
+  dispose() { this.mesh.geometry.dispose(); this.mat.dispose(); if (this.mesh.parent) this.mesh.parent.remove(this.mesh); }
+  update(dt, c, cx, cy, ch) {
+    const v = c ? c.speed : 0, k = clamp((v - 46) / 22, 0, 1);   // ~165 km/h começa, ~245 km/h no máximo
+    this.mat.opacity += (k * 0.32 - this.mat.opacity) * Math.min(1, dt * 3);
+    this.mesh.visible = this.mat.opacity > 0.01;
+    if (!this.mesh.visible) { this.fresh = true; return; }
+    const ux = c.vx / Math.max(v, 1), uy = c.vy / Math.max(v, 1), R = ch * 0.45 + 10, len = 3 + v * 0.09;
+    const spawn = (q, ahead) => {   // à frente (fora do quadro) ou em qualquer lugar da área vista
+      const f = ahead ? R * (0.9 + Math.random() * 0.5) : (Math.random() * 2 - 1) * R, s = (Math.random() * 2 - 1) * R;
+      q.x = cx + ux * f - uy * s; q.y = cy + uy * f + ux * s; q.z = 1.5 + Math.random() * 7; q.a = Math.atan2(uy, ux);
+    };
+    for (let i = 0; i < this.n; i++) {
+      const q = this.p[i];
+      if (this.fresh) spawn(q, false);
+      const dx = q.x - cx, dy = q.y - cy;
+      if (dx * ux + dy * uy < -R * 1.1 || Math.abs(dx * -uy + dy * ux) > R * 1.4) spawn(q, true);   // ficou para trás: renasce à frente
+      q.a += Math.atan2(Math.sin(Math.atan2(uy, ux) - q.a), Math.cos(Math.atan2(uy, ux) - q.a)) * Math.min(1, dt * 4);
+      this.o.position.set(q.x, q.z, q.y); this.o.rotation.set(0, -q.a, 0); this.o.scale.set(len, 1, 0.07 + q.z * 0.008);
+      this.o.updateMatrix(); this.mesh.setMatrixAt(i, this.o.matrix);
+    }
+    this.fresh = false; this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
