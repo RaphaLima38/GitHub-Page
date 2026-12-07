@@ -299,6 +299,10 @@ function tireFx(c, dt, demo) {
   const kr = clamp(Math.max(0, Math.abs(c.slipR) - 0.12) * 2.2 + (c.fwd ? 0 : c.spin * 0.9) + (c.input.hb && c.speed > 3 ? 0.7 : 0), 0, 1.2) * sp + (c.fwd ? 0 : burn);
   const kf = c.fwd ? clamp(c.spin * 0.9 + Math.max(0, Math.abs(c.slipF) - 0.2) * 1.5, 0, 1.2) * sp + burn : 0;
   marks(c, c.rearWheels(), kr, 'rw', dt, demo); marks(c, c.frontWheels(), kf, 'fw', dt, demo);
+  if (c.offroad && c.speed > 3) {   // rodando na terra/grama: as rodas levantam poeira mesmo sem patinar
+    const kd = clamp((c.speed - 3) / 14, 0, 1) * 0.6;
+    for (const j of [0, 1]) { world.smoke.tire(c, j, true, kd, dt, 1); world.smoke.tire(c, j, false, kd * 0.6, dt, 1); }
+  }
 }
 function marks(c, ws, k, key, dt, demo) {
   const prev = c[key] || (c[key] = [null, null]);
@@ -306,7 +310,7 @@ function marks(c, ws, k, key, dt, demo) {
     if (k > (demo ? 0.1 : 0.08)) {
       const p = prev[j]; if (p) world.skids.add(p[0], p[1], w[0], w[1], demo ? 0.4 : Math.min(0.75, 0.25 + k * 0.45));
       prev[j] = w;
-      world.smoke.tire(c, j, key === 'rw', demo ? k * 0.8 : k, dt);   // fumaça: contato do pneu + caixa de roda
+      world.smoke.tire(c, j, key === 'rw', demo ? k * 0.8 : k, dt, c.offroad ? 1 : 0);   // fumaça (ou poeira na terra): contato do pneu + caixa de roda
     } else prev[j] = null;
   });
 }
