@@ -1,8 +1,8 @@
-import { Car, DriftScore, clamp } from './physics.js?v=2.4.0';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.4.0';
-import { World } from './render.js?v=2.4.0';
-import { Snd } from './audio.js?v=2.4.0';
-import { CARS, carById } from './cars.js?v=2.4.0';
+import { Car, DriftScore, clamp, withTires } from './physics.js?v=2.5.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=2.5.0';
+import { World } from './render.js?v=2.5.0';
+import { Snd } from './audio.js?v=2.5.0';
+import { CARS, carById } from './cars.js?v=2.5.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -11,7 +11,7 @@ const MOBILE = matchMedia('(pointer: coarse)').matches;
 const store = { get: (k, d) => { try { const v = localStorage.getItem('pilotar2_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('pilotar2_' + k, JSON.stringify(v)); } catch (e) {} } };
 
 // ---------------------------------------------------------------- opções
-const opt = { track: store.get('track', 'serra'), mode: store.get('mode', 'drift'), assist: store.get('assist', 'media'), quality: store.get('quality', MOBILE ? 'baixo' : 'alto'), sound: store.get('sound', true),
+const opt = { track: store.get('track', 'serra'), mode: store.get('mode', 'drift'), phys: store.get('phys', 'drift'), assist: store.get('assist', 'media'), quality: store.get('quality', MOBILE ? 'baixo' : 'alto'), sound: store.get('sound', true),
   car: store.get('car', 'gt3rs'), car2: store.get('car2', 'gt3rs'), paints: store.get('paints', {}), cam: store.get('cam', 'normal'), vol: Object.assign({ master: 1, music: 0.7, engine: 1, fx: 1 }, store.get('vol', {})) };
 const ASSIST = { forte: 0.85, media: 0.6, desligada: 0.15 };
 
@@ -162,7 +162,7 @@ function start() {
   const sp = spawnPoints(T), defs = two ? [carById(opt.car), carById(opt.car2)] : [carById(opt.car)];
   const p1 = paintIdx(defs[0]), paints = [paintOf(defs[0]), two && (defs[1].id === defs[0].id ? paintOf(defs[1], p1 === 1 ? 0 : 1) : paintOf(defs[1]))];
   Snd.setCars(defs); Snd.music(opt.mode === 'tempo' ? 'volta' : 'drift');
-  state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], d.spec); c.def = d; c.assist = ASSIST[opt.assist]; return c; });
+  state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], withTires(d.spec, opt.phys)); c.def = d; c.assist = ASSIST[opt.assist]; return c; });
   state.views = state.cars.map((c, i) => world.addCar(c, c.def, paints[i]));
   state.scores = state.cars.map(() => new DriftScore());
   state.cars.forEach(c => { c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; c.lap = 0; c.half = false; c.lapStart = 0; c.best = null; c.laps = []; c.done = false; c.prevS = 0; c.stuck = 0; c.rw = [null, null]; c.wrong = 0; });
@@ -310,7 +310,7 @@ function marks(c, ws, k, key, dt, demo) {
     } else prev[j] = null;
   });
 }
-const recKey = (kind, T, c) => kind + '_' + T.id + (c.def && c.def.id !== 'gt3rs' ? '_' + c.def.id : '');
+const recKey = (kind, T, c) => kind + '_' + T.id + (c.def && c.def.id !== 'gt3rs' ? '_' + c.def.id : '') + (opt.phys === 'normal' && c.s.drive === 'rwd' ? '_n' : '');   // recorde separado com pneus normais
 function laps(c, dt) {
   const T = state.T, prev = c.prevSi ?? c.si; c.prevSi = c.si;
   if (prev > T.N * 0.8 && c.si < T.N * 0.2 && c.half) {
@@ -396,7 +396,7 @@ function drawMinimap(rebuild) {
 // ---------------------------------------------------------------- menu (com carro dando voltas ao fundo)
 function demoStart() {
   const T = state.T = buildTrack(opt.track, data); world.build(T);
-  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], d.spec); c.def = d; c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i;
+  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], withTires(d.spec, opt.phys)); c.def = d; c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i;
   state.cars = [c]; state.views = [world.addCar(c, d, paintOf(d))]; state.scores = [new DriftScore()]; cones = [];
   if (T.arena) { const meshes = world.cones(T.cones); cones = T.cones.map(([x, y], i) => ({ x, y, vx: 0, vy: 0, tilt: 0, ta: 0, hit: false, mesh: meshes[i] })); }
   drawMinimap(true);
@@ -567,9 +567,11 @@ function syncModes() {
   if ((arena && opt.mode === 'tempo') || (MOBILE && opt.mode === 'duelo')) { opt.mode = 'drift'; syncModes(); return; }
   $('p2box').classList.toggle('hidden', opt.mode !== 'duelo');
   document.querySelectorAll('[data-car2]').forEach(b => b.classList.toggle('sel', b.dataset.car2 === opt.car2));
+  document.querySelectorAll('[data-phys]').forEach(b => b.classList.toggle('sel', b.dataset.phys === opt.phys));
   $('playCar').textContent = carById(opt.car).name;
 }
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { opt.mode = b.dataset.mode; store.set('mode', opt.mode); syncModes(); });
+document.querySelectorAll('[data-phys]').forEach(b => b.onclick = () => { opt.phys = b.dataset.phys; store.set('phys', opt.phys); syncModes(); demoStart(); });
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
 $('scrTitle').onclick = pressStart;
 
@@ -596,7 +598,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.4.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 2.5.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = start; $('resume').onclick = () => togglePause(); $('restart').onclick = start; $('tomenu').onclick = toMenu; $('again').onclick = start; $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -613,7 +615,7 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
-  window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, version: '2.4.0' };
-  console.info('PILOTAR v2.4.0');
+  window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, version: '2.5.0' };
+  console.info('PILOTAR v2.5.0');
   requestAnimationFrame(frame);
 })();

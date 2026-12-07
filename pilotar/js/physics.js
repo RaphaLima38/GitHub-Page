@@ -9,8 +9,8 @@ const G = 9.81;
 
 export const SPEC = {
   m: 1430, iz: 2250, a: 1.30, b: 1.15, h: 0.46,      // massa, inércia, CG→eixos, altura do CG
-  mu: 1.18, muRear: 0.96,                             // aderência (traseira um pouco menor: carro "solto")
-  bF: 8.5, bR: 9.5, c: 1.62,                          // curva do pneu: pico ~9-10°, cai para ~70% em 45°
+  mu: 1.18, muRear: 1.06,                             // aderência (pneus de rua: traseira larga segura bem)
+  bF: 8.5, bR: 10.5, c: 1.62,                          // curva do pneu: pico ~9-10°, cai para ~70% em 45°
   power: 205000, fLow: 11200,                         // potência e força máxima nas rodas (patina em 1ª/2ª)
   drag: 0.42, roll: 14,
   steerMax: 0.62, steerRate: 5.5, steerBack: 8,
@@ -28,6 +28,21 @@ export const SPEC_TYPER = {
   gears: [14, 24, 33, 42, 51, 60], hl: 2.29, hw: 0.95,
   drive: 'fwd', rpmLo: 1500, rpmHi: 7000, idle: 850, down: 3600, shiftT: 0.22, wheelR: 0.33,
 };
+
+// Mercedes C63 AMG (W204): 6.2 V8 aspirado, tração traseira, pesado e com torque de sobra
+export const SPEC_C63 = {
+  m: 1730, iz: 2950, a: 1.30, b: 1.46, h: 0.52,
+  mu: 1.1, muRear: 1.0, bF: 8, bR: 9.5, c: 1.6,
+  power: 188000, fLow: 12800, drag: 0.45, roll: 16,
+  steerMax: 0.6, steerRate: 5.2, steerBack: 8,
+  gears: [14, 21, 28, 35, 43, 51, 60], hl: 2.3, hw: 0.95,
+  drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 700, down: 3300, shiftT: 0.1, wheelR: 0.34,
+};
+// "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
+// (menos aderência no pico, mas quase não perdem força de lado: o drift fica mais fácil de segurar)
+// e ganham mais esterço para contraesterçar. Tração dianteira não muda.
+export const DRIFT_TIRES = { muRear: 0.9, bR: 9.5, cR: 1.3, steerMax: 0.75 };
+export const withTires = (spec, mode) => mode === 'drift' && spec.drive === 'rwd' ? { ...spec, ...DRIFT_TIRES, ...(spec.drift || {}) } : spec;
 
 const tire = (alpha, b, c) => Math.sin(c * Math.atan(b * alpha));
 
@@ -111,7 +126,7 @@ export class Car {
     const ar = Math.atan2(vy - this.r * S.b, vxa);
     this.slipF = af; this.slipR = ar;
     const Fyf = -latCapF * tire(af, S.bF, S.c) * Math.sign(1);
-    const Fyr = -latCapR * tire(ar, S.bR, S.c);
+    const Fyr = -latCapR * tire(ar, S.bR, S.cR || S.c);   // cR: pneu de drift (perde pouco depois do pico)
     const cd = Math.cos(delta), sd = Math.sin(delta);
     const fx = Fxr + Fxf * cd - Fyf * sd - S.drag * vx * Math.abs(vx) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
     const fy = Fyr + Fxf * sd + Fyf * cd;

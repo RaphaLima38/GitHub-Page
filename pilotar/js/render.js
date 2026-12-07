@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.4.0';
+import { rng } from './tracks.js?v=2.5.0';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -69,8 +69,9 @@ export class World {
       o.castShadow = true; o.receiveShadow = false;
       const m = o.material, n = m.name || '';
       if (L.glass(n)) o.material = swap(m, c => { c.color.set(0x14171b); c.transparent = true; c.opacity = L.glassOpacity || 0.88; c.roughness = 0.12; c.metalness = 0.1; if (c.transmission) c.transmission = 0; });
-      else if (L.brake.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xff1a0a); c.emissiveIntensity = 1.5; if (c.transmission) { c.transmission = 0; c.color.set(0x4a0303); c.opacity = 0.92; } c.userData.brake = true; });
+      else if (L.brake.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xff1a0a); c.emissiveIntensity = 1.5; if (L.brakeSoft && c.map) c.emissiveMap = c.map; if (c.transmission) { c.transmission = 0; c.color.set(0x4a0303); c.opacity = 0.92; } c.userData.brake = true; });
       else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xffffff); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
+      else if (L.covers && L.covers.test(n)) o.material = swap(m, c => { c.transmission = 0; c.transparent = true; c.opacity = 0.3; c.metalness = 0.2; c.roughness = 0.08; c.depthWrite = false; });   // lentes dos faróis
     });
     return model;
   }
@@ -319,8 +320,10 @@ export class World {
     const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
     // chamas do escape
     const fTex = canvasTex(64, 64, (x) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,245,210,1)'); g.addColorStop(0.35, 'rgba(255,150,40,.9)'); g.addColorStop(1, 'rgba(255,60,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }, false);
-    const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: fTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    flame.position.set(L.exhaust[0], L.exhaust[1], -car.s.b - L.exhaust[2]); flame.scale.set(1.2, 1.2, 1); flame.visible = false; root.add(flame); v.flame = flame;
+    const fMat = new THREE.SpriteMaterial({ map: fTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    v.flames = (Array.isArray(L.exhaust[0]) ? L.exhaust : [L.exhaust]).map(e => {   // uma chama por saída
+      const flame = new THREE.Sprite(fMat); flame.position.set(e[0], e[1], -car.s.b - e[2]); flame.scale.set(1.2, 1.2, 1); flame.visible = false; root.add(flame); return flame;
+    });
     // faróis à noite
     if (this.theme.lamps || this.T.theme === 'noite' || this.T.theme === 'tunel') {
       for (const sx of [-0.62, 0.62]) {
@@ -343,8 +346,8 @@ export class World {
     }
     const br = c.input.brake && c.speed > 0.5 || c.input.hb;
     for (const m of v.brakeMeshes) m.emissiveIntensity = br ? 6 : 1.2;
-    v.flame.visible = c.pop > 0 && Math.random() < 0.6;
-    if (v.flame.visible) { const s = 0.7 + Math.random() * 0.9; v.flame.scale.set(s, s, 1); }
+    const fl = c.pop > 0 && Math.random() < 0.6, fs = 0.7 + Math.random() * 0.9;
+    for (const f of v.flames) { f.visible = fl && Math.random() < 0.85; if (f.visible) f.scale.set(fs * (v.flames.length > 1 ? 0.75 : 1), fs * (v.flames.length > 1 ? 0.75 : 1), 1); }
   }
 
   // ------------------------------------------------------------ câmera e quadro
