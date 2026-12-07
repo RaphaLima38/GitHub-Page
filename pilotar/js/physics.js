@@ -142,6 +142,29 @@ export const SPEC_GTR = {
   tire: 'esportivo', kPk: 0.11,                       // Dunlop SP Sport Maxx GT600 (run-flat)
   nLim: 4200,                                         // controle de largada: segura ~4.000 rpm parado e a embreagem patina na saída
 };
+// Dodge Challenger SRT Demon 170 (2023): HEMI 6.2 V8 com compressor de parafuso duplo de 3,0 L, feito para arrancada.
+// Muito pesado (1.940 kg, ~56% na frente), suspensão mole que agacha na largada, pneus de arrancada (Mickey Thompson
+// ET Street R 315/50 R18 atrás, 245/55 R18 na frente): tração enorme em linha reta, pouca aderência de lado.
+// Sai de traseira com qualquer pisada: é o carro mais fácil de colocar de lado e o mais difícil de segurar reto.
+export const SPEC_DEMON = {
+  m: 1940, iz: 3750, a: 1.3, b: 1.646, h: 0.55,
+  mu: 1.12, muRear: 1.08, bF: 8, bR: 9.5, c: 1.6, cR: 1.45,   // frente fininha (245), traseira enorme (315)
+  // 1.025 hp (1.039 cv) a 6.500 rpm e 1.281 Nm a 4.200 rpm com etanol E85; o compressor não tem atraso
+  eng: { tq: [[1000, 650], [2000, 960], [3000, 1170], [4200, 1281], [5000, 1262], [5800, 1205], [6500, 1123]], I: 0.34, fric: [33, 13], eff: 0.85, launch: 2400 },
+  // TorqueFlite 8HP90 (automático de 8 marchas, conversor de torque), diferencial 3,09; pneu traseiro 315/50 R18 (raio 0,386 m)
+  box: { type: 'mct', r: [4.71, 3.14, 2.1, 1.67, 1.29, 1.0, 0.84, 0.67], fd: 3.09, rev: 3.53, t: 0.16, fill: 0.55 }, R: 0.386,
+  drag: 0.56, roll: 3.5,                              // Cd·A ≈ 0,93 m² (carroceria alta e larga)
+  dfF: 0.02, dfR: 0.04,
+  susp: [1.35, 0.5, 2.6, 2.3],                        // mole: inclina muito e agacha na largada
+  tw: 1.6, ltdF: 0.6, ls: 0.12, lsd: 0.6,
+  brk: 1.3, bb: 0.72, bFade: 640,                     // freios menores (economia de peso): esquentam antes
+  drift: { mu: 1.12, h: 0.55, ls: 0, dfF: 0, dfR: 0, brk: 1.15, bb: 0.66, muX: 1.25, lsd: 0.85, muRear: 1 },   // pneu de drift largo atrás e diferencial quase travado: com 1.044 Nm, travado de vez ele só rodava
+  steerMax: 0.58, steerRate: 5, steerBack: 8,
+  hl: 2.51, hw: 0.96, hh: 1.44,
+  drive: 'rwd', rpmHi: 6500, idle: 750, wheelR: 0.36,
+  tire: 'esportivo', kPk: 0.12, muX: 1.7,             // ET Street R: tração em linha reta bem maior que a de lado
+  nLim: 4000,
+};
 // "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
 // (menos aderência no pico, mas quase não perdem força de lado: o drift fica mais fácil de segurar)
 // e ganham mais esterço para contraesterçar. Tração dianteira não muda.
@@ -196,7 +219,7 @@ export class Car {
     if (s > 1) f = cap - (cap - f) * clamp((vd * ks - 0.8) / 5, 0, 1);
     let dx = (1 - w) * sx / s + w * ka / ks, dy = (1 - w) * sy / s + w * ta / ks; const dl = Math.hypot(dx, dy) || 1;
     out[0] = f * dx / dl; out[1] = -f * dy / dl;
-    if (out[0] > 0) out[0] *= dm;                       // diferencial aberto: tração limitada pela roda de dentro
+    if (out[0] > 0) out[0] *= dm * (this.s.muX || 1);  // muX: pneu de arrancada agarra muito mais tracionando do que de lado ou freando                       // diferencial aberto: tração limitada pela roda de dentro
   }
   // rotação da roda (eixo): torque do motor, força do pneu (implícita) e freio (atrito seco: leva até parar e segura)
   wheel(dt, w, Td, Tb, I, cap, al, vxw, b, c, kp, dm, out) {
@@ -408,7 +431,7 @@ export class Car {
     this.reverse = wantRev;
     // diferencial: aberto, a roda de dentro (aliviada na curva) patina primeiro e limita a tração; autoblocante segura
     const capD = fwd ? capF : capR;
-    const tract = Math.max(1, capD * (1 - (1 - (S.lsd ?? 1)) * clamp(2 * (fwd ? dF / Fzf : dR / Fzr), 0, 1)));
+    const tract = Math.max(1, capD * (S.muX || 1) * (1 - (1 - (S.lsd ?? 1)) * clamp(2 * (fwd ? dF / Fzf : dR / Fzr), 0, 1)));
     let tractF = 1, k = 0, tTot = tract;
     // motor -> embreagem -> caixa: freio de mão puxado em carro de tração traseira/integral = embreagem aberta
     this.burn = lineLock && !awd;

@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR } from './physics.js?v=3.6';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=3.7';
 
 export const CARS = [
   {
@@ -54,6 +54,19 @@ export const CARS = [
     },
     paints: [['Branco Pérola', null, '#ecebe7'], ['Cinza Gun Metallic', 0x3c3f44], ['Azul Bayside', 0x1f4f9e], ['Laranja Katsura', 0xd8661c], ['Vermelho Vibrant', 0xa5121b], ['Preto Meteor', 0x0d0e10], ['Prata Ultimate', 0xb3b6ba]],
     credit: 'Modelo 3D "Nissan GTR R35" de Ciasny (CC BY 4.0), simplificado para a web.',
+  },
+  {
+    id: 'demon', name: 'Dodge Challenger SRT Demon 170', brand: 'Dodge', short: 'Demon 170', year: 2023, tag: 'V8 com compressor, 1.039 cv',
+    model: 'assets/demon.glb', sound: 'demon', spec: SPEC_DEMON, whine: 0.6,
+    sheet: [['Motor', 'HEMI 6.2 V8 com compressor'], ['Potência', '1.039 cv (1.025 hp) a 6.500 rpm, com etanol E85'], ['Torque', '1.281 N·m a 4.200 rpm'], ['Compressor', 'parafuso duplo de 3,0 L, até 21,3 psi (1,5 bar)'], ['0–100 km/h', '1,7 s · 1/4 de milha em 8,91 s'], ['Corte de giro', '6.500 rpm'], ['Tração', 'traseira'], ['Câmbio', 'automático TorqueFlite de 8 marchas'], ['Peso', '1.939 kg']],
+    bars: { Potência: 1, Aderência: 0.55, Drift: 1, Estabilidade: 0.4 },
+    look: {
+      paint: /^CarPaint$/, glass: n => n === 'window_2', brake: /^material_2(_0|_1)?$/, brakeSoft: true, head: /^material_1$/, headSoft: true, covers: /^Color_B02$/,
+      wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
+      exhaust: [[0.52, 0.26, 0.99], [-0.52, 0.26, 0.99]], lights: 0.75,   // uma saída larga de cada lado
+    },
+    paints: [['Preto Pitch Black', null, '#111214'], ['Vermelho TorRed', 0xc81d17], ['Laranja Go Mango', 0xe8621a], ['Roxo Plum Crazy', 0x4a1f6e], ['Verde F8', 0x2e4a2c], ['Cinza Destroyer', 0x56595c], ['Branco White Knuckle', 0xe7e7e3], ['Azul IndiGo', 0x1c2a6e]],
+    credit: 'Modelo 3D "Dodge Demon HPE1200" de RPMRender (licença padrão do Sketchfab), simplificado para a web.',
   },
 ];
 export const carById = id => CARS.find(c => c.id === id) || CARS[0];

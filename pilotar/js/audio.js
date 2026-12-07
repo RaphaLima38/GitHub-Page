@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=3.6', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=3.7', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
     const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
@@ -51,7 +51,7 @@ export const Snd = {
     defs.forEach((d, k) => {
       const ch = this.chans[k]; if (!ch || ch.profile === d.sound) return;
       if (ch.engine) { ch.engine.disconnect(); ch.engine.port.postMessage({ stop: 1 }); }
-      ch.engine = new AudioWorkletNode(this.ctx, d.sound === 'c63' ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
+      ch.engine = new AudioWorkletNode(this.ctx, ['c63', 'demon'].includes(d.sound) ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
       ch.engine.connect(ch.eg); ch.profile = d.sound; ch.whineK = d.whine;
     });
   },
