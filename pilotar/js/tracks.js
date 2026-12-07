@@ -1,4 +1,5 @@
-import { buildCity } from './city.js?v=3.2';
+import { buildCity } from './city.js?v=3.3';
+import { buildHighway } from './estrada.js?v=3.3';
 // Pistas: cada uma é uma linha central (fechada) com largura de pista, área de escape e muro.
 // O pátio é uma arena livre com muros e cones. Tudo em metros; x para a direita, y para baixo.
 
@@ -123,6 +124,7 @@ function contribuicoes(data) {
 export const TRACKS = [
   { id: 'serra', build: serra }, { id: 'porto', build: porto }, { id: 'patio', build: patio }, { id: 'contribuicoes', build: contribuicoes },
   { id: 'cidade', build: (data, ex = {}) => buildCity({ theme: 'c' + (ex.hour || 'dia'), traffic: ex.traffic !== false }) },
+  { id: 'estrada', build: (data, ex = {}) => buildHighway({ theme: 'c' + (ex.hour || 'dia'), traffic: ex.traffic !== false }) },
 ];
 export function buildTrack(id, data, ex) { return TRACKS.find(t => t.id === id).build(data, ex); }
 

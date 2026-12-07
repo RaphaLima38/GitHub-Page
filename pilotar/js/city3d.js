@@ -4,7 +4,7 @@
 // rotatória com chafariz e o trânsito andando.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { coastY, CW, CH, GX, GY } from './city.js?v=3.2';
+import { coastY, CW, CH, GX, GY } from './city.js?v=3.3';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // buffer de triângulos no chão (normal para cima), com UV no mundo
@@ -43,7 +43,7 @@ function prism(w, d, h) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
 }
 // carro simples (trânsito e estacionados): frente para +x
-function lowCar() {
+export function lowCar() {
   const parts = [
     paint(place(new THREE.BoxGeometry(4.3, 0.62, 1.8), 0, 0.58, 0), 0xffffff),
     paint(place(new THREE.BoxGeometry(2.3, 0.56, 1.6), -0.25, 1.15, 0), 0x2a3138),
@@ -52,7 +52,7 @@ function lowCar() {
   for (const [x, z] of [[1.35, 0.78], [1.35, -0.78], [-1.35, 0.78], [-1.35, -0.78]]) { const w = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 10); w.rotateX(Math.PI / 2); parts.push(paint(place(w, x, 0.34, z), 0x1a1a1a)); }
   return mergeGeometries(parts);
 }
-function lowCarLights() {
+export function lowCarLights() {
   const g = [];
   for (const z of [0.6, -0.6]) { g.push(paint(place(new THREE.BoxGeometry(0.08, 0.16, 0.34), 2.17, 0.72, z), 0xfff4d6)); g.push(paint(place(new THREE.BoxGeometry(0.08, 0.16, 0.38), -2.17, 0.76, z), 0xff2010)); }
   return mergeGeometries(g);
