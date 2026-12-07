@@ -9,8 +9,8 @@ const G = 9.81;
 
 export const SPEC = {
   m: 1430, iz: 2250, a: 1.30, b: 1.15, h: 0.46,      // massa, inércia, CG→eixos, altura do CG
-  mu: 1.18, muRear: 0.96,                             // aderência (traseira um pouco menor: carro "solto")
-  bF: 8.5, bR: 9.5, c: 1.62,                          // curva do pneu: pico ~9-10°, cai para ~70% em 45°
+  mu: 1.18, muRear: 1.06,                             // aderência (pneus de rua: traseira larga segura bem)
+  bF: 8.5, bR: 10.5, c: 1.62,                          // curva do pneu: pico ~9-10°, cai para ~70% em 45°
   power: 205000, fLow: 11200,                         // potência e força máxima nas rodas (patina em 1ª/2ª)
   drag: 0.42, roll: 14,
   steerMax: 0.62, steerRate: 5.5, steerBack: 8,
@@ -28,6 +28,23 @@ export const SPEC_TYPER = {
   gears: [14, 24, 33, 42, 51, 60], hl: 2.29, hw: 0.95,
   drive: 'fwd', rpmLo: 1500, rpmHi: 7000, idle: 850, down: 3600, shiftT: 0.22, wheelR: 0.33,
 };
+
+// Mercedes C63 AMG (W204): 6.2 V8 aspirado, tração traseira, pesado e com torque de sobra
+export const SPEC_C63 = {
+  m: 1730, iz: 2950, a: 1.30, b: 1.46, h: 0.52,
+  mu: 1.1, muRear: 1.0, bF: 8, bR: 9.5, c: 1.6,
+  power: 188000, fLow: 12800, drag: 0.45, roll: 16,
+  steerMax: 0.6, steerRate: 5.2, steerBack: 8,
+  gears: [17, 26, 36, 46, 56, 65, 75], hl: 2.3, hw: 0.95,
+  drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 720, down: 3300, shiftT: 0.18, wheelR: 0.34,
+  rpmK: 6, shiftCurve: true,                          // na troca o giro desce em curva suave enquanto a marcha entra                                            // motor grande e pesado: o giro responde mais devagar
+  nLim: 3900,                                         // em ponto morto (parado na largada) a injeção segura em ~4.000 rpm
+};
+// "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
+// (menos aderência no pico, mas quase não perdem força de lado: o drift fica mais fácil de segurar)
+// e ganham mais esterço para contraesterçar. Tração dianteira não muda.
+export const DRIFT_TIRES = { muRear: 0.9, bR: 9.5, cR: 1.3, steerMax: 0.75 };
+export const withTires = (spec, mode) => mode === 'drift' && spec.drive === 'rwd' ? { ...spec, ...DRIFT_TIRES, ...(spec.drift || {}) } : spec;
 
 const tire = (alpha, b, c) => Math.sin(c * Math.atan(b * alpha));
 
@@ -68,7 +85,8 @@ export class Car {
     const auto = clamp(vf, -0.7, 0.7) * this.assist * clamp(spd / 6, 0, 1);
     this.delta = clamp(this.steer * dmax + auto * (1 - Math.abs(this.steer) * 0.5), -0.75, 0.75);
     const delta = this.delta;
-    this.thr += clamp((locked ? 0 : inp.gas) - this.thr, -10 * dt, 6 * dt);
+    this.neutral = locked && !!S.nLim;                // na contagem: ponto morto, dá para acelerar parado
+    this.thr += clamp((locked && !this.neutral ? 0 : inp.gas) - this.thr, -10 * dt, 6 * dt);
     this.brk = locked ? 1 : inp.brake;
     const hb = !locked && inp.hb && spd > 0.5;
     // cargas (transferência longitudinal)
@@ -111,7 +129,7 @@ export class Car {
     const ar = Math.atan2(vy - this.r * S.b, vxa);
     this.slipF = af; this.slipR = ar;
     const Fyf = -latCapF * tire(af, S.bF, S.c) * Math.sign(1);
-    const Fyr = -latCapR * tire(ar, S.bR, S.c);
+    const Fyr = -latCapR * tire(ar, S.bR, S.cR || S.c);   // cR: pneu de drift (perde pouco depois do pico)
     const cd = Math.cos(delta), sd = Math.sin(delta);
     const fx = Fxr + Fxf * cd - Fyf * sd - S.drag * vx * Math.abs(vx) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
     const fy = Fyr + Fxf * sd + Fyf * cd;
@@ -139,7 +157,7 @@ export class Car {
     else {
       if (this.gear < 1) this.gear = 1;
       const rpmAt = g => S.rpmLo + v / S.gears[g - 1] * (S.rpmHi - S.rpmLo);
-      if (rpmAt(this.gear) > S.rpmHi - 100 && this.gear < S.gears.length && this.thr > 0.2) { this.gear++; this.shiftCut = S.shiftT; }
+      if (rpmAt(this.gear) > S.rpmHi - 100 && this.gear < S.gears.length && this.thr > 0.2) { this.gear++; this.shiftCut = S.shiftT; this.shR0 = this.rpm; }
       else if (this.gear > 1 && rpmAt(this.gear) < S.down) {
         this.gear--; this.downshift = (this.downshift || 0) + 1;
         if (this.thr < 0.5 && v > 6) this.blipT = 0.17;                       // PDK: acelerada automática para igualar o giro
@@ -150,7 +168,13 @@ export class Car {
     const base = this.gear === -1 ? S.rpmLo + Math.abs(vx) / 8 * span * 0.55 : S.rpmLo + v / S.gears[this.gear - 1] * span;
     this.blipT = Math.max(0, (this.blipT || 0) - dt); this.shiftCut = Math.max(0, this.shiftCut - dt);
     const tgtRpm = clamp(Math.max(base + this.spin * span * 0.486 + (this.blipT > 0 ? span * 0.125 : 0), S.idle + this.thr * 1500), S.idle - 50, S.rpmHi + 100);
-    this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * 10);
+    if (this.neutral) {   // parado acelerando: sobe rápido até o corte e desce devagar (volante pesado)
+      const nt = S.idle + this.thr * (S.nLim + 150 - S.idle);
+      this.rpm += (nt - this.rpm) * Math.min(1, dt * (nt > this.rpm ? 14 : 2.2)); this.rpm = Math.min(this.rpm, S.nLim + 60);
+    } else if (S.shiftCurve && this.shiftCut > 0) {   // embreagem da próxima marcha puxando o giro para baixo (curva em S)
+      const u = 1 - this.shiftCut / S.shiftT, w = u < 0.15 ? 0 : u > 0.85 ? 1 : (u - 0.15) / 0.7;
+      this.rpm = this.shR0 + (tgtRpm - this.shR0) * w * w * (3 - 2 * w);
+    } else this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * (S.rpmK || 10));
     if (this.thr < 0.1 && this.rpm > S.rpmHi * 0.8 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
     this.pop = Math.max(0, this.pop - dt);
     this.wheelSpin += (vx + this.spin * 25) / S.wheelR * dt;     // rodas de tração

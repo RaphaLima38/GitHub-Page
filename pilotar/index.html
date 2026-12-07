@@ -177,25 +177,25 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.4</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.5</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v2.4</span>
+    <span class="ver mono">v2.5</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.4</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.5</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v2.4: menu novo com garagem 3D, o Honda Civic Type R 2023 (2.0 turbo, tração dianteira, câmbio manual), cores de pintura, volumes separados e suporte à trilha sonora.</div>
+    <div class="news">Novo na v2.5: Mercedes-Benz C63 AMG com o ronco do V8 6.2 (na contagem da largada dá para acelerar parado até o corte de ~4.000 rpm, como no carro de verdade), e a escolha de pneus: modo drift (tração traseira com pneus de drift, drift mais fácil de segurar) ou modo normal (a física real de cada carro).</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
 
@@ -207,6 +207,11 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
         <button data-mode="drift"><b>Drift</b><small>pontos por ângulo e velocidade, 2 min</small></button>
         <button data-mode="tempo"><b>Contra o relógio</b><small>3 voltas, recorde salvo</small></button>
         <button data-mode="duelo"><b>2 jogadores</b><small>corrida de 3 voltas, mesma tela</small></button>
+      </div>
+      <h3>Pneus</h3>
+      <div class="seg">
+        <button data-phys="drift"><b>Modo drift</b><small>tração traseira com pneus de drift</small></button>
+        <button data-phys="normal"><b>Modo normal</b><small>a física real de cada carro</small></button>
       </div>
       <h3>Pista</h3>
       <div id="tracks"></div>
@@ -302,6 +307,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=2.4.0"></script>
+<script type="module" src="js/main.js?v=2.5.0"></script>
 </body>
 </html>

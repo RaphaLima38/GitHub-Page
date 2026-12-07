@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.4.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=2.5.0', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     this.ready = true;
     this.setCars(this.carDefs);
@@ -46,7 +46,7 @@ export const Snd = {
     defs.forEach((d, k) => {
       const ch = this.chans[k]; if (!ch || ch.profile === d.sound) return;
       if (ch.engine) { ch.engine.disconnect(); ch.engine.port.postMessage({ stop: 1 }); }
-      ch.engine = new AudioWorkletNode(this.ctx, 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
+      ch.engine = new AudioWorkletNode(this.ctx, d.sound === 'c63' ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
       ch.engine.connect(ch.eg); ch.profile = d.sound; ch.whineK = d.whine;
     });
   },
@@ -136,6 +136,7 @@ export const Snd = {
       if (ch.engine) {
         ch.engine.parameters.get('rpm').setTargetAtTime(c.rpm, t, 0.012);
         ch.engine.parameters.get('load').setTargetAtTime(load, t, 0.02);
+        if (!!c.neutral !== !!ch.neutral) { ch.neutral = !!c.neutral; ch.engine.port.postMessage({ neutral: ch.neutral }); }   // V8: corte de ponto morto
         if (c.gear > ch.gear && c.gear > 1 && c.thr > 0.3) ch.engine.port.postMessage({ shift: 1 });
         if ((c.downshift || 0) > ch.down) { if (c.blipT > 0) ch.engine.port.postMessage({ blip: 1 }); }
         ch.down = c.downshift || 0;
