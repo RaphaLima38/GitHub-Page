@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.7';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.7';
-import { World, LADDER } from './render.js?v=3.7';
-import { Snd } from './audio.js?v=3.7';
-import { CARS, carById } from './cars.js?v=3.7';
-import { GRIP, trafficStep, coastY } from './city.js?v=3.7';
-import { Net } from './net.js?v=3.7';
-const VER = '3.7';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.8';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.8';
+import { World, LADDER } from './render.js?v=3.8';
+import { Snd } from './audio.js?v=3.8';
+import { CARS, carById } from './cars.js?v=3.8';
+import { GRIP, trafficStep, coastY } from './city.js?v=3.8';
+import { Net } from './net.js?v=3.8';
+const VER = '3.8';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -49,7 +49,7 @@ addEventListener('keydown', e => {
   if (e.repeat) return; keys[e.code] = 1;
   if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
   if (e.code === 'KeyM') toggleSound();
-  if (e.code === 'KeyF') { perf.show = !perf.show; $('fps').classList.toggle('hidden', !perf.show); }
+  if (e.code === 'KeyF') showFps(!perf.show);
   if (e.code === 'KeyT' && (state.phase === 'race' || state.phase === 'count')) cycleAid();
   if (e.code === 'KeyG' && (state.phase === 'race' || state.phase === 'count')) { setBox(opt.box === 'manual' ? 'auto' : 'manual'); msg(`CÂMBIO ${opt.box === 'manual' ? 'MANUAL' : 'AUTOMÁTICO'}`, 1.2); }
   if (e.code === 'KeyR' && (state.phase === 'race' || state.phase === 'paused')) start();
@@ -651,7 +651,7 @@ const perf = { acc: 0, n: 0, warm: 4, fps: 0, show: false, fa: 0, fn: 0, last: n
 const lvlKey = () => 'lvl_' + opt.quality;
 const liteCss = () => document.body.classList.toggle('lite', world.lvl >= 2 || world.soft);
 function perfTick(raw) {
-  if (perf.show) { perf.fa += raw; perf.fn++; if (perf.fa >= 0.5) { $('fps').textContent = `${Math.round(perf.fn / perf.fa)} fps`; perf.fa = perf.fn = 0; } }
+  if (perf.show) { perf.fa += raw; perf.fn++; if (perf.fa >= 0.5) { $('fps').textContent = `${Math.round(perf.fn / perf.fa)} fps · ${(perf.fa / perf.fn * 1000).toFixed(1)} ms`; perf.fa = perf.fn = 0; } }
   if (document.hidden || state.phase === 'paused' || (state.phase === 'menu' && ui.scr === 'garage')) { perf.acc = perf.n = 0; return; }
   if (perf.warm > 0) { perf.warm -= raw; perf.acc = perf.n = 0; return; }
   if (raw > 0.25) return;
@@ -990,6 +990,9 @@ function syncOptions() {
 }
 document.querySelectorAll('[data-assist]').forEach(b => { b.classList.toggle('sel', b.dataset.assist === opt.assist); b.onclick = () => { opt.assist = b.dataset.assist; store.set('assist', opt.assist); document.querySelectorAll('[data-assist]').forEach(x => x.classList.toggle('sel', x === b)); }; });
 document.querySelectorAll('[data-quality]').forEach(b => { b.classList.toggle('sel', b.dataset.quality === opt.quality); b.onclick = () => { if (b.dataset.quality === opt.quality) return; store.set('quality', b.dataset.quality); location.reload(); }; });
+// contador de quadros na tela (para medir no celular: quadros por segundo e milissegundos por quadro)
+function showFps(on) { perf.show = on; store.set('showFps', on); $('fps').classList.toggle('hidden', !on); $('perfFps').classList.toggle('sel', on); }
+$('perfFps').onclick = () => showFps(!perf.show); showFps(store.get('showFps', false));
 $('perfReset').onclick = () => { store.set(lvlKey(), { l: 0, stop: false }); Object.assign(perf, { last: null, flat: 0, stop: false, warm: 2 }); world.setLevel(0); liteCss(); $('perfInfo').textContent = perfText(); };
 document.querySelectorAll('[data-cam]').forEach(b => { b.classList.toggle('sel', b.dataset.cam === opt.cam); b.onclick = () => { opt.cam = b.dataset.cam; store.set('cam', opt.cam); setZoom(); document.querySelectorAll('[data-cam]').forEach(x => x.classList.toggle('sel', x === b)); }; });
 const setZoom = () => { if (world) world.zoom = (MOBILE ? 0.72 : 1) * ({ perto: 0.8, normal: 1, longe: 1.22 }[opt.cam] || 1); };
@@ -1000,7 +1003,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.7.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.8.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1025,6 +1028,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v3.7');
+  console.info('PILOTAR v3.8');
   requestAnimationFrame(frame);
 })();

@@ -2,21 +2,21 @@
 // o cenário é gerado em blocos de 100 m a partir do número do bloco, então nunca se repete e volta igual se você der ré.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lowCar, lowCarLights } from './city3d.js?v=3.7';
-import { HW } from './estrada.js?v=3.7';
+import { lowCar, lowCarLights } from './city3d.js?v=3.8';
+import { HW } from './estrada.js?v=3.8';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const SNAP = 48, LEN = 2400, CH = 100, NCH = 9;   // passo da pista; comprimento visível; tamanho do bloco; blocos para cada lado
 function rngf(seed) { seed = (seed % 2147483647 + 2147483647) % 2147483647 || 1; return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 const tint = (g, hex) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
 
-export function buildHighway(W, T, { canvasTex, noiseFill }) {
+export function buildHighway(W, T, { canvasTex, noiseFill, asphaltFill, bumpFrom }) {
   const S = W.scene, th = W.theme, night = !!th.lamps, low = W.q === 'baixo', aniso = W.renderer.capabilities.getMaxAnisotropy();
   const fx = { t: 0, ck: null, ground: W.ground };
   // ---- pista (textura de 24 m de comprimento por 30 m de largura, repetida)
   const road = th.road || [58, 59, 62];
   const tex = canvasTex(512, 640, (x, w, h) => {
-    noiseFill(x, w, h, th.wet ? road.map(v => v * 0.8) : road, 10, 2);
+    asphaltFill(x, w, h, th.wet ? road.map(v => v * 0.8) : road, 2, 0.7);
     const Y = m => (m + 15) / 30 * h, px = w / 24;
     x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(0, Y(-HW.edge), w, Y(-HW.out) - Y(-HW.edge)); x.fillRect(0, Y(HW.out), w, Y(HW.edge) - Y(HW.out));   // acostamento
     x.fillStyle = '#5b5a55'; x.fillRect(0, 0, w, Y(-HW.edge)); x.fillRect(0, Y(HW.edge), w, h - Y(HW.edge));                                     // brita
@@ -29,7 +29,7 @@ export function buildHighway(W, T, { canvasTex, noiseFill }) {
   });
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(LEN / 24, 1); tex.anisotropy = aniso;
   const grp = fx.road = new THREE.Group(); S.add(grp);
-  const roadM = new THREE.Mesh(new THREE.PlaneGeometry(LEN, 30), new THREE.MeshStandardMaterial({ map: tex, roughness: th.wet ? 0.35 : 0.9, metalness: th.wet ? 0.15 : 0 }));
+  const roadM = new THREE.Mesh(new THREE.PlaneGeometry(LEN, 30), new THREE.MeshStandardMaterial({ map: tex, normalMap: W.q === 'baixo' ? null : bumpFrom(tex, 2), roughness: th.wet ? 0.35 : 0.9, metalness: th.wet ? 0.15 : 0 }));
   roadM.rotation.x = -Math.PI / 2; roadM.position.y = 0.02; roadM.receiveShadow = true; grp.add(roadM);
   // canteiro de concreto (perfil New Jersey simplificado) e defensas metálicas
   const conc = new THREE.MeshStandardMaterial({ color: 0xb8b4aa, roughness: 0.85 }), steel = new THREE.MeshStandardMaterial({ color: 0xc9ccd1, roughness: 0.35, metalness: 0.7 });
