@@ -7,8 +7,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=2.9.0';
-import { buildCity } from './city3d.js?v=2.9.0';
+import { rng } from './tracks.js?v=2.9.1';
+import { buildCity } from './city3d.js?v=2.9.1';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const THEMES = {
@@ -74,11 +74,26 @@ function noiseFill(x, w, h, base, amp, seed = 1) {
   x.putImageData(d, 0, 0);
 }
 
+// alívio automático para PCs fracos: cada passo tira primeiro o que menos aparece
+// (s = escala da resolução; soft = sombra suave; shadows/bloom = liga/desliga; smoke = nível da fumaça)
+export const LADDER = [
+  { s: 1, txt: 'qualidade cheia' },
+  { s: 1, soft: false, txt: 'sombras simples' },
+  { s: 0.85, soft: false, smoke: 'medio', txt: 'resolução 85%, sombras simples' },
+  { s: 0.75, soft: false, bloom: false, smoke: 'medio', txt: 'resolução 75%, sombras simples, sem brilho' },
+  { s: 0.75, shadows: false, bloom: false, smoke: 'baixo', txt: 'resolução 75%, sem sombras' },
+  { s: 0.62, shadows: false, bloom: false, smoke: 'baixo', txt: 'resolução 62%, sem sombras' },
+  { s: 0.5, shadows: false, bloom: false, smoke: 'baixo', txt: 'resolução 50%, sem sombras' },
+];
 export class World {
   constructor(canvas, quality = 'alto') {
     this.q = quality;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'baixo', powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'alto' ? 2 : quality === 'medio' ? 1.5 : 1));
+    // placa de vídeo (e se o navegador está desenhando pelo processador, sem aceleração)
+    let gpu = ''; try { const gl = r.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch (e) {}
+    this.gpu = gpu.replace(/^ANGLE \((.*)\)$/, '$1').replace(/ Direct3D.*$/, ''); this.soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
+    this.basePR = r.getPixelRatio(); this.lvl = 0;
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
     r.shadowMap.enabled = quality !== 'baixo'; r.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
@@ -91,8 +106,21 @@ export class World {
   resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    if (this.composer) this.composer.setSize(w, h);
+    if (this.composer) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); }
   }
+  setLevel(l) {
+    l = Math.max(0, Math.min(LADDER.length - 1, l | 0)); this.lvl = l;
+    const L = LADDER[l], r = this.renderer, sh = this.q !== 'baixo' && L.shadows !== false, type = L.soft === false ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    r.setPixelRatio(this.basePR * L.s);
+    if (sh !== r.shadowMap.enabled || type !== r.shadowMap.type) {
+      r.shadowMap.enabled = sh; r.shadowMap.type = type;
+      this.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+      if (this.sun) { this.sun.castShadow = sh; this.sun.shadow.mapSize.set(this.shadowSize(), this.shadowSize()); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+    }
+    this.noBloom = L.bloom === false;
+    this.resize();
+  }
+  shadowSize() { return this.q === 'alto' && LADDER[this.lvl].soft !== false ? 2048 : 1024; }
   // carrega os modelos de todos os carros (progresso somado)
   async loadCars(defs, onProgress) {
     const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
@@ -140,7 +168,7 @@ export class World {
     const hemi = new THREE.HemisphereLight(th.hemi[0], th.hemi[1], th.hemi[2]); S.add(hemi);
     const sun = this.sun = new THREE.DirectionalLight(th.sun[0], th.sun[1]);
     sun.castShadow = this.renderer.shadowMap.enabled;
-    const sz = this.q === 'alto' ? 2048 : 1024; sun.shadow.mapSize.set(sz, sz);
+    const sz = this.shadowSize(); sun.shadow.mapSize.set(sz, sz);
     Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 260 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
     this.sunDir = V3(...th.sunDir).normalize();
     S.add(sun, sun.target);
@@ -160,7 +188,8 @@ export class World {
     this.rain = th.rain ? new Rain(S, this.q === 'alto' ? 3200 : this.q === 'medio' ? 2000 : 1000) : null;
     // marcas de pneu e fumaça
     this.skids = new Skids(S, this.q === 'baixo' ? 3000 : 9000);
-    this.smoke = new Smoke(S, this.q, th, this.camera);
+    const sq = LADDER[this.lvl].smoke, rank = { baixo: 0, medio: 1, alto: 2 };
+    this.smoke = new Smoke(S, sq && rank[sq] < rank[this.q] ? sq : this.q, th, this.camera);
     // pós-processamento (brilho das luzes à noite)
     this.composer = null;
     if (th.bloom && this.q === 'alto') {
@@ -428,7 +457,7 @@ export class World {
       this.lampLights.forEach((L, i) => { const p = near[i] && near[i][0]; if (p) { L.position.set(p[0], 5, p[1]); L.intensity = 55; } });
     }
   }
-  render() { if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera); }
+  render() { if (this.composer && !this.noBloom) this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 
   // ------------------------------------------------------------ garagem: carro girando num showroom
   initShowroom() {

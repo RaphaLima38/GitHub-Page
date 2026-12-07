@@ -70,6 +70,9 @@ h3{margin:18px 0 8px;font:600 13px Inter;color:var(--muted)}
 #onCode{width:120px;padding:8px 10px;border-radius:10px;border:1px solid var(--stroke);background:rgba(0,0,0,.35);color:var(--silver);font:800 16px 'JetBrains Mono';letter-spacing:3px;text-transform:uppercase;text-align:center}
 #onCode:focus{outline:none;border-color:var(--amber)}
 .onStatus{margin-top:8px;font-size:12.5px;color:var(--muted)}.onStatus.ok{color:#7ddc8a}.onStatus.err{color:#ff7a6b}.onStatus.wait{color:var(--amber-l)}
+body.lite .card{backdrop-filter:none;background:rgba(16,13,10,.93)}
+#fps{position:absolute;top:8px;right:12px;font-size:12px;color:#9be59b;text-shadow:0 1px 4px #000}
+.news.warn{border-color:#ff7a6b;background:rgba(255,90,70,.1);color:#ffc2b8}
 #rival{position:absolute;top:56px;left:50%;transform:translateX(-50%);font:700 12px Inter;color:#ff8a7d;text-shadow:0 2px 8px #000;white-space:nowrap}
 .carChip{display:flex;align-items:center;gap:10px;margin-top:16px;padding:10px 12px;border:1px solid var(--stroke);border-radius:12px;font-size:13px;color:var(--muted)}
 .carChip b{color:var(--silver)}.carChip button{margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid var(--stroke);background:rgba(255,255,255,.04);font-weight:700;font-size:12px}
@@ -188,25 +191,26 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.9</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 2.9.1</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v2.9</span>
+    <span class="ver mono">v2.9.1</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.9</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v2.9.1</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v2.9: mapa Cidade (aberto, 1,8 × 1,4 km: centro com avenidas e cruzamentos, Parque Central com lago, rotatória com chafariz, orla com mar e barcos, serra cheia de curvas, estacionamento e pátio para drift, trânsito e carros estacionados), horário (dia, fim de tarde, noite) e clima (nublado, chuva com pista molhada, neblina), modo Livre sem tempo, modo Online com outra pessoa (cada um no seu aparelho, PC ou celular, com a própria câmera) e som com distância, lado esquerdo/direito e Doppler.</div>
+    <div class="news">Novo na v2.9.1: jogo bem mais leve. A cidade só desenha o que está perto da câmera (o visual é o mesmo) e, em PC fraco, o jogo alivia sozinho a resolução e os efeitos, só o necessário. Avisa quando o navegador está sem aceleração de vídeo; tecla F mostra o fps. Na v2.9: mapa Cidade (aberto, 1,8 × 1,4 km: centro com avenidas e cruzamentos, Parque Central com lago, rotatória com chafariz, orla com mar e barcos, serra cheia de curvas, estacionamento e pátio para drift, trânsito e carros estacionados), horário (dia, fim de tarde, noite) e clima (nublado, chuva com pista molhada, neblina), modo Livre sem tempo, modo Online com outra pessoa (cada um no seu aparelho, PC ou celular, com a própria câmera) e som com distância, lado esquerdo/direito e Doppler.</div>
+    <div class="news warn hidden" id="gpuWarn">O navegador está desenhando o jogo pelo processador, sem usar a placa de vídeo, por isso fica lento. Ative a aceleração: no Chrome ou Edge, Configurações › Sistema › “Usar aceleração de gráficos quando disponível”, e reinicie o navegador. Em PCs de faculdade ou empresa isso às vezes vem bloqueado.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
 
@@ -289,6 +293,9 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
       <div class="tab" data-pane="video">
         <h3>Qualidade gráfica</h3><div class="seg small"><button data-quality="alto">Alta</button><button data-quality="medio">Média</button><button data-quality="baixo">Baixa</button></div>
         <div class="tag" style="margin-top:8px">Trocar a qualidade recarrega o jogo. A baixa desliga sombras e antisserrilhado, boa para celulares mais simples.</div>
+        <h3>Desempenho</h3><div class="tag" id="perfInfo"></div>
+        <div class="tag" style="margin-top:6px">Se o jogo ficar lento, ele alivia sozinho a resolução e os efeitos, só o necessário, e lembra disso na próxima vez.</div>
+        <div class="seg small" style="margin-top:8px"><button id="perfReset">Voltar para a qualidade cheia</button></div>
       </div>
       <div class="tab" data-pane="ctrl">
         <div class="mobileOnly"><h3>Comando por toque</h3><div class="seg small"><button data-touch="botoes">Botões</button><button data-touch="volante">Volante</button><button data-touch="inclinar">Inclinar</button><button data-touch="deslizar">Deslizar</button></div>
@@ -321,7 +328,7 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
   <div class="combo" id="combo1"><div class="pts" id="comboPts1">0</div><span class="mul" id="comboMul1">x1</span> <span class="ang" id="comboAng1"></span></div>
   <div class="combo" id="combo2"><div class="pts" id="comboPts2">0</div><span class="mul" id="comboMul2">x1</span> <span class="ang" id="comboAng2"></span></div>
   <div class="bank" id="bank1"></div><div class="bank" id="bank2"></div>
-  <div id="rival" class="hidden"></div>
+  <div id="rival" class="hidden"></div><div id="fps" class="hidden mono"></div>
   <div class="panel p1"><div class="lbl" id="lap1"></div><div class="score" id="score1">0</div><div class="spd"><b id="spd1">0</b><small>km/h</small><i id="gear1">N</i></div><div class="rpm"><div id="rpm1"></div></div><div class="drv"><div class="tyre" id="tyre1"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT1"></span><button class="aid" id="aid1" title="Assistências (T)"></button><span class="lamps" id="lamps1"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
   <div class="panel p2"><div class="lbl" id="lap2"></div><div class="score" id="score2">0</div><div class="spd"><b id="spd2">0</b><small>km/h</small><i id="gear2">N</i></div><div class="rpm"><div id="rpm2"></div></div><div class="drv"><div class="tyre" id="tyre2"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT2"></span><button class="aid" id="aid2" title="Assistências (T)"></button><span class="lamps" id="lamps2"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
   <canvas id="minimap" width="400" height="280"></canvas>
@@ -345,6 +352,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=2.9.0"></script>
+<script type="module" src="js/main.js?v=2.9.1"></script>
 </body>
 </html>
