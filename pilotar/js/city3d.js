@@ -4,7 +4,7 @@
 // rotatória com chafariz e o trânsito andando.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { coastY, CW, CH, GX, GY } from './city.js?v=2.9.0';
+import { coastY, CW, CH, GX, GY } from './city.js?v=2.9.1';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // buffer de triângulos no chão (normal para cima), com UV no mundo
@@ -60,6 +60,7 @@ function lowCarLights() {
 
 export function buildCity(W, T, { canvasTex, noiseFill }) {
   resetFx();
+  const before = new Set(W.scene.children);
   const S = W.scene, th = W.theme, night = !!th.lamps, wet = !!th.wet, low = W.q === 'baixo', r = rngf(777);
   // ------------------------------------------------ asfalto (ruas, rotatória, estacionamentos) e marcações
   const asph = new Flat(9);
@@ -348,8 +349,64 @@ export function buildCity(W, T, { canvasTex, noiseFill }) {
     if (night) { const tl = fx.trafficLights = new THREE.InstancedMesh(lightGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), TC.length); tl.frustumCulled = false; S.add(tl); }
     fx.cars = TC;
   }
+  // em blocos de 250 m: a câmera e a sombra só desenham os pedaços da cidade que estão perto (os mesmos triângulos)
+  const keep = new Set([fx.traffic, fx.trafficLights, ...fx.boats, ...fx.jets]);
+  for (const o of [...S.children]) if (!before.has(o) && !keep.has(o) && o.isMesh) tile(S, o);
   fx.update(0);
   return fx;
+}
+
+const TILE = 250, tkey = (x, z) => Math.floor(x / TILE + 8) + Math.floor(z / TILE + 8) * 64;
+function plain(o) { return o.position.lengthSq() === 0 && o.quaternion.w === 1 && o.scale.x === 1 && o.scale.y === 1 && o.scale.z === 1; }
+function tile(S, o) {
+  if (!plain(o) || Array.isArray(o.material) || o.children.length) return;
+  const g = o.geometry, A = g.attributes;
+  if (!A.position || Object.values(A).some(a => a.isInterleavedBufferAttribute) || Object.keys(g.morphAttributes).length || g.groups.length > 1) return;
+  const parts = o.isInstancedMesh ? tileInst(o) : tileGeo(g);
+  if (!parts) return;
+  S.remove(o);
+  for (const p of parts) {
+    const m = o.isInstancedMesh ? p : new THREE.Mesh(p, o.material);
+    m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder; m.name = o.name;
+    S.add(m);
+  }
+}
+function tileGeo(g) {
+  const pos = g.attributes.position.array, idx = g.index ? g.index.array : null, nv = pos.length / 3, nt = (idx ? idx.length : nv) / 3, B = new Map();
+  for (let t = 0; t < nt; t++) {
+    const a = idx ? idx[t * 3] : t * 3, b = idx ? idx[t * 3 + 1] : t * 3 + 1, c = idx ? idx[t * 3 + 2] : t * 3 + 2;
+    const k = tkey((pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3, (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3);
+    let L = B.get(k); if (!L) B.set(k, L = []); L.push(a, b, c);
+  }
+  if (B.size < 2) return null;
+  const owner = new Int32Array(nv).fill(-1), at = new Int32Array(nv), out = [];
+  let bi = 0;
+  for (const L of B.values()) {
+    const verts = [], ni = new Uint32Array(L.length);
+    for (let i = 0; i < L.length; i++) { const v = L[i]; if (owner[v] !== bi) { owner[v] = bi; at[v] = verts.length; verts.push(v); } ni[i] = at[v]; }
+    const ng = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const n = a.itemSize, src = a.array, arr = new src.constructor(verts.length * n);
+      for (let i = 0; i < verts.length; i++) for (let k = 0; k < n; k++) arr[i * n + k] = src[verts[i] * n + k];
+      ng.setAttribute(name, new THREE.BufferAttribute(arr, n, a.normalized));
+    }
+    ng.setIndex(new THREE.BufferAttribute(verts.length > 65535 ? ni : new Uint16Array(ni), 1));
+    out.push(ng); bi++;
+  }
+  return out;
+}
+function tileInst(o) {
+  const M = o.instanceMatrix.array, C = o.instanceColor ? o.instanceColor.array : null, B = new Map();
+  for (let i = 0; i < o.count; i++) { const k = tkey(M[i * 16 + 12], M[i * 16 + 14]); let L = B.get(k); if (!L) B.set(k, L = []); L.push(i); }
+  if (B.size < 2) return null;
+  const out = [];
+  for (const L of B.values()) {
+    const m = new THREE.InstancedMesh(o.geometry, o.material, L.length);
+    L.forEach((i, j) => { m.instanceMatrix.array.set(M.subarray(i * 16, i * 16 + 16), j * 16); });
+    if (C) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.length * 3), 3); L.forEach((i, j) => m.instanceColor.array.set(C.subarray(i * 3, i * 3 + 3), j * 3)); }
+    out.push(m);
+  }
+  return out;
 }
 
 // efeitos que mexem a cada quadro (trânsito, mar, barcos, chafariz)
