@@ -7,10 +7,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=3.6';
-import { buildCity } from './city3d.js?v=3.6';
-import { buildHighway } from './estrada3d.js?v=3.6';
-import { ExhaustFx } from './flames.js?v=3.6';
+import { rng } from './tracks.js?v=3.7';
+import { buildCity } from './city3d.js?v=3.7';
+import { buildHighway } from './estrada3d.js?v=3.7';
+import { ExhaustFx } from './flames.js?v=3.7';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
