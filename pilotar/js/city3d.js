@@ -4,7 +4,7 @@
 // rotatória com chafariz e o trânsito andando.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { coastY, CW, CH, GX, GY } from './city.js?v=3.7';
+import { coastY, CW, CH, GX, GY } from './city.js?v=3.8';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // buffer de triângulos no chão (normal para cima), com UV no mundo
@@ -58,7 +58,7 @@ export function lowCarLights() {
   return mergeGeometries(g);
 }
 
-export function buildCity(W, T, { canvasTex, noiseFill }) {
+export function buildCity(W, T, { canvasTex, noiseFill, asphaltFill, bumpFrom, aoSkirts, crownGeo }) {
   resetFx();
   const before = new Set(W.scene.children);
   const S = W.scene, th = W.theme, night = !!th.lamps, wet = !!th.wet, low = W.q === 'baixo', r = rngf(777);
@@ -87,11 +87,11 @@ export function buildCity(W, T, { canvasTex, noiseFill }) {
   for (const o of T.roundabouts) { asph.fan(o.x, o.y, o.r, 0.021, 64); const R = o.r + 2; for (let gy = Math.floor((o.y - R) / T.CS); gy <= (o.y + R) / T.CS; gy++) for (let gx = Math.floor((o.x - R) / T.CS); gx <= (o.x + R) / T.CS; gx++) if (Math.hypot((gx + 0.5) * T.CS - o.x, (gy + 0.5) * T.CS - o.y) < R) idMap[gy * T.GW + gx] = -3; }
   for (const l of T.lots) asph.quad([l.x0, l.y0], [l.x1, l.y0], [l.x1, l.y1], [l.x0, l.y1], 0.019);
   const isX = (x, y) => { const gx = Math.floor(x / T.CS), gy = Math.floor(y / T.CS); if (gx < 0 || gy < 0 || gx >= T.GW || gy >= T.GH) return true; return idMap[gy * T.GW + gx] === -3; };
-  const aTex = canvasTex(256, 256, (x, w, h) => {
-    noiseFill(x, w, h, th.road, 24, 9);
+  const aTex = canvasTex(W.q === 'alto' ? 512 : 256, W.q === 'alto' ? 512 : 256, (x, w, h) => {
+    asphaltFill(x, w, h, th.road, 9);
     const rr = rngf(3); for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(0,0,0,${0.04 + rr() * 0.06})`; x.beginPath(); x.ellipse(rr() * w, rr() * h, 4 + rr() * 16, 2 + rr() * 8, rr() * 3, 0, 6.3); x.fill(); }
   });
-  const road = new THREE.Mesh(asph.geo(), new THREE.MeshStandardMaterial({ map: aTex, roughness: wet ? 0.32 : 0.86, metalness: wet ? 0.08 : 0, color: wet ? 0x8a8f96 : 0xffffff, side: THREE.DoubleSide }));
+  const road = new THREE.Mesh(asph.geo(), new THREE.MeshStandardMaterial({ map: aTex, normalMap: low ? null : bumpFrom(aTex, 2.2), roughness: wet ? 0.32 : 0.86, metalness: wet ? 0.08 : 0, color: wet ? 0x8a8f96 : 0xffffff, side: THREE.DoubleSide }));
   road.receiveShadow = true; S.add(road);
 
   const white = new Flat(1), yellow = new Flat(1), MY = 0.034;
@@ -234,10 +234,13 @@ export function buildCity(W, T, { canvasTex, noiseFill }) {
     m.castShadow = m.receiveShadow = true; S.add(m);
   }
 
+  // cantos escuros no chão em volta de prédios e casas (onde a luz do céu chega menos)
+  if (!low) S.add(aoSkirts([...T.buildings.map(b => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, b.x1 - b.x0, b.y1 - b.y0, 0]), ...T.houses.map(h => [h.x, h.y, h.w, h.d, -h.a])], 2.6, 0.32));
+
   // ------------------------------------------------ árvores (parque, calçadas das avenidas, bairros e mata)
   {
     const pts = [...T.trees, ...T.planters];
-    const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.9, low ? 0 : 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), pts.length);
+    const crown = new THREE.InstancedMesh(low ? new THREE.IcosahedronGeometry(1.9, 0) : crownGeo(1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, vertexColors: !low }), pts.length);
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0x4a3626 }), pts.length);
     const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), c = new THREE.Color(), autumn = T.theme === 'ctarde';
     pts.forEach(([x, y, s], i) => {

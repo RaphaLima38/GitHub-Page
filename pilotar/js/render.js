@@ -2,15 +2,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { rng } from './tracks.js?v=3.7';
-import { buildCity } from './city3d.js?v=3.7';
-import { buildHighway } from './estrada3d.js?v=3.7';
-import { ExhaustFx } from './flames.js?v=3.7';
+import { rng } from './tracks.js?v=3.8';
+import { buildCity } from './city3d.js?v=3.8';
+import { buildHighway } from './estrada3d.js?v=3.8';
+import { ExhaustFx } from './flames.js?v=3.8';
+import * as G from './gfx.js?v=3.8';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -31,6 +30,7 @@ const WEATHER = {
   chuva: { sun: 0.16, hemi: 0.85, grey: 0.75, fog: 0.5, fogNear: 0, wet: true, rain: 1, dark: 0.72 },
   neblina: { sun: 0.45, hemi: 1, grey: 0.85, fog: 0.32, fogNear: 30 },
 };
+export const __THEMES = THEMES;
 export function weatherTheme(base, w) {
   const W = WEATHER[w]; if (!W) return base;
   const th = { ...base }, grey = new THREE.Color(base.lamps ? 0x14171d : 0x9aa2aa);
@@ -102,7 +102,6 @@ export class World {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 1, 1, 1500);
     this.pmrem = new THREE.PMREMGenerator(r);
-    this.envTex = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.cam = { x: 0, y: 0, h: 60, init: false };
     this.resize();
   }
@@ -136,12 +135,13 @@ export class World {
   prepModel(model, d) {
     const L = d.look, cache = new Map();
     if (L.scale) model.scale.setScalar(L.scale);
-    const swap = (m, fn) => { if (!cache.has(m)) { const c = m.clone(); fn(c); cache.set(m, c); } return cache.get(m); };
+    const swap = (m, fn, nw) => { if (!cache.has(m)) { const c = nw || m.clone(); fn(c); cache.set(m, c); } return cache.get(m); };
     model.traverse(o => {
       if (!o.isMesh || !o.material) return;
       o.castShadow = true; o.receiveShadow = false;
       const m = o.material, n = m.name || '';
-      if (L.glass(n)) o.material = swap(m, c => { c.color.set(0x14171b); c.transparent = true; c.opacity = L.glassOpacity || 0.88; c.roughness = 0.12; c.metalness = 0.1; if (c.transmission) c.transmission = 0; });
+      if (L.paint.test(n) && this.q !== 'baixo') o.material = swap(m, c => c, G.paintMat(m));
+      else if (L.glass(n)) o.material = swap(m, c => { c.color.set(0x14171b); c.transparent = true; c.opacity = L.glassOpacity || 0.88; c.roughness = 0.12; c.metalness = 0.1; if (c.transmission) c.transmission = 0; });
       else if (L.brake.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xff1a0a); c.emissiveIntensity = 1.5; if (L.brakeSoft && c.map) c.emissiveMap = c.map; if (c.transmission) { c.transmission = 0; c.color.set(0x4a0303); c.opacity = 0.92; } c.userData.brake = true; });
       else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xffffff); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
       else if (L.dark && L.dark.test(n)) o.material = swap(m, c => { c.color.set(L.darkColor || 0x141414); c.metalness = 0.55; c.roughness = 0.42; if (c.map) c.map = null; });   // peças pintadas de preto (ex.: ponteiras)
@@ -155,7 +155,7 @@ export class World {
     model.traverse(o => {
       if (!o.isMesh || !o.material) return;
       const m = o.material;
-      if (paint != null && d.look.paint.test(m.name)) { if (!cache.has(m)) { const c = m.clone(); c.color.set(paint); c.metalness = 0.5; c.roughness = 0.28; cache.set(m, c); } o.material = cache.get(m); }
+      if (paint != null && d.look.paint.test(m.name)) { if (!cache.has(m)) { const c = m.clone(); c.color.set(paint); c.metalness = 0.5; c.roughness = c.clearcoat ? 0.36 : 0.28; cache.set(m, c); } o.material = cache.get(m); }
       else if (m.userData.brake) { if (!cache.has(m)) { const c = m.clone(); cache.set(m, c); brakes.push(c); } o.material = cache.get(m); }
     });
     return { model, brakes };
@@ -167,7 +167,10 @@ export class World {
     while (S.children.length) S.remove(S.children[0]);
     this.T = T; this.cars = []; this.dynamic = []; this.lampPos = null; this.lampLights = null; this.cityFx = null;
     S.background = new THREE.Color(th.sky); S.fog = new THREE.Fog(th.fog[0], th.fog[1], th.fog[2]);
-    S.environment = this.envTex; S.environmentIntensity = th.env;
+    // reflexos: o céu do horário (com sol, nuvens e, à noite, os postes) desenhado uma vez
+    if (this.skyTex) this.skyTex.dispose();
+    this.skyTex = G.skyEnv(this.pmrem, th, T.theme);
+    S.environment = this.skyTex; S.environmentIntensity = th.env * (G.ENV_K[T.theme + '/' + (T.weather || 'limpo')] || 1.6);
     this.renderer.toneMappingExposure = th.exposure;
     const hemi = new THREE.HemisphereLight(th.hemi[0], th.hemi[1], th.hemi[2]); S.add(hemi);
     const sun = this.sun = new THREE.DirectionalLight(th.sun[0], th.sun[1]);
@@ -186,22 +189,25 @@ export class World {
     const tile = T.theme === 'tarde' ? 8 : 24;
     gTex.repeat.set((W + 400) / tile, (H + 400) / tile);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 400, H + 400), new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.95 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0, cy); ground.receiveShadow = true; S.add(ground); this.ground = ground;
-    if (T.hwy) this.cityFx = buildHighway(this, T, { canvasTex, noiseFill });
-    else if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill });
+    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0, cy); ground.receiveShadow = true; ground.userData.ground = true; S.add(ground); this.ground = ground;
+    if (T.hwy) this.cityFx = buildHighway(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
+    else if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.arena) this.buildArena(T); else this.buildRoad(T);
+    if (this.q !== 'baixo') G.patchScenery(S, th.wet);   // variação do chão, poças e cantos escuros
     this.rain = th.rain ? new Rain(S, this.q === 'alto' ? 3200 : this.q === 'medio' ? 2000 : 1000) : null;
     // marcas de pneu e fumaça
     this.skids = new Skids(S, this.q === 'baixo' ? 3000 : 9000);
     const sq = LADDER[this.lvl].smoke, rank = { baixo: 0, medio: 1, alto: 2 };
     this.smoke = new Smoke(S, sq && rank[sq] < rank[this.q] ? sq : this.q, th, this.camera);
-    // pós-processamento (brilho das luzes à noite)
+    // pós-processamento no alto: antisserrilhado de verdade (MSAA), brilho (de dia só nos reflexos fortes do sol na
+    // lataria e nas poças; à noite nas luzes) e o acabamento de cor numa passada só
+    if (this.composer) { for (const p of this.composer.passes) if (p.dispose) p.dispose(); this.composer.dispose(); }
     this.composer = null;
-    if (th.bloom && this.q === 'alto') {
-      const c = this.composer = new EffectComposer(this.renderer);
+    if (this.q === 'alto') {
+      const c = this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
       c.addPass(new RenderPass(S, this.camera));
-      c.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), th.bloom, 0.4, 0.92));
-      c.addPass(new OutputPass());
+      c.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), th.bloom || 0.3, th.bloom ? 0.4 : 0.25, th.bloom ? 0.92 : 5));   // de dia só o reflexo do sol passa de 5
+      c.addPass(G.gradePass(G.gradeKey(T.theme, th)));
       this.resize();
     }
     this.cam.init = false;
@@ -227,14 +233,15 @@ export class World {
   buildRoad(T) {
     const th = this.theme, S = this.scene;
     // asfalto com faixas laterais
-    const tTex = canvasTex(256, 512, (x, w, h) => {
-      noiseFill(x, w, h, th.road, 26, 9);
+    const hq = this.q === 'alto' ? 2 : 1;
+    const tTex = canvasTex(256 * hq, 512 * hq, (x, w, h) => {
+      G.asphaltFill(x, w, h, th.road, 9);
       for (const c of [0.27, 0.73]) { const g = x.createLinearGradient(w * (c - 0.08), 0, w * (c + 0.08), 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(0,0,0,.09)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(w * (c - 0.08), 0, w * 0.16, h); }   // trilhos de pneu
       x.fillStyle = 'rgba(235,235,230,.85)'; x.fillRect(w * 0.02, 0, w * 0.018, h); x.fillRect(w * 0.962, 0, w * 0.018, h);
       if (T.id !== 'contribuicoes') { x.fillStyle = 'rgba(235,225,180,.7)'; x.fillRect(w * 0.494, 0, w * 0.012, h * 0.45); }
     });
     tTex.repeat.set(1, 1);
-    const road = new THREE.Mesh(this.ribbon(T, -T.halfW, T.halfW, 0.02, 0.02, { vScale: 12 }), new THREE.MeshStandardMaterial({ map: tTex, roughness: th.wet ? 0.3 : 0.82, metalness: th.wet ? 0.08 : 0, color: th.wet ? 0x8f949a : 0xffffff, side: THREE.DoubleSide }));
+    const road = new THREE.Mesh(this.ribbon(T, -T.halfW, T.halfW, 0.02, 0.02, { vScale: 12 }), new THREE.MeshStandardMaterial({ map: tTex, normalMap: this.q !== 'baixo' ? G.bumpFrom(tTex, 2.2) : null, roughness: th.wet ? 0.3 : 0.82, metalness: th.wet ? 0.08 : 0, color: th.wet ? 0x8f949a : 0xffffff, side: THREE.DoubleSide }));
     road.receiveShadow = true; S.add(road);
     if (T.offGrip < 1) {   // área de escape (terra/brita)
       const eTex = canvasTex(128, 256, (x, w, h) => noiseFill(x, w, h, T.theme === 'dia' ? [120, 102, 74] : [70, 66, 60], 40, 4));
@@ -285,7 +292,7 @@ export class World {
       let d = 1e9; for (let i = 0; i < T.N; i += 6) d = Math.min(d, Math.hypot(T.X[i] - x, T.Y[i] - y));
       if (d > T.wallD + 4) pts.push([x, y, 0.7 + r() * 0.8]);
     }
-    const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.9, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), pts.length);
+    const crown = new THREE.InstancedMesh(this.q === 'baixo' ? new THREE.IcosahedronGeometry(1.9, 1) : G.crownGeo(1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, vertexColors: this.q !== 'baixo' }), pts.length);
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0x4a3626 }), pts.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
     pts.forEach(([x, y, s], i) => {
@@ -307,6 +314,7 @@ export class World {
     const m = new THREE.Matrix4();
     list.forEach(([x, y, w, d, hgt], i) => { m.compose(V3(x, hgt / 2, y), new THREE.Quaternion(), V3(w, hgt, d)); mesh.setMatrixAt(i, m); });
     mesh.castShadow = true; mesh.receiveShadow = true; this.scene.add(mesh);
+    if (this.q !== 'baixo') this.scene.add(G.aoSkirts(list.map(([x, y, w, d]) => [x, y, w, d, 0]), 3, 0.4));
   }
   lamps(T, every, off, both = false) {
     const th = this.theme, heads = [], pools = [];
@@ -387,7 +395,12 @@ export class World {
     // ponto da física (centro de massa) fica a `a` metros do eixo dianteiro
     const zcg = zf - car.s.a * (zf - zr) / (car.s.a + car.s.b);
     model.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, -zcg);
-    body.add(model); root.add(body); this.scene.add(root); root.updateMatrixWorld(true);
+    body.add(model); root.add(body); this.scene.add(root);
+    // sombra de contato (fica no chão: não balança com a carroceria) e, à noite, o vermelho da lanterna no asfalto
+    const night = !!(this.theme.lamps || this.T.theme === 'noite' || this.T.theme === 'tunel'), bw = box.max.x - box.min.x, bl = box.max.z - box.min.z, bz = (box.min.z + box.max.z) / 2 - zcg;
+    const cs = G.contactShadow(bw + 0.55, bl + 0.7, night ? 0.6 : 0.82); cs.position.set(0, 0.036, bz); root.add(cs);
+    let tail = null; if (night) { tail = G.glowQuad(0xff1808, bw * 1.5, 3.4); tail.position.set(0, 0.05, bz - bl / 2 - 1.3); root.add(tail); }
+    root.updateMatrixWorld(true);
     const pivots = wheels.map(w => {
       const c = ctr(w), steer = new THREE.Group(), spin = new THREE.Group();
       root.worldToLocal(c); steer.position.copy(c); steer.add(spin); root.add(steer); root.updateMatrixWorld(true);
@@ -395,7 +408,7 @@ export class World {
       spin.attach(w); if (tires.length) spin.attach(near(tires)); if (discs.length) steer.attach(near(discs));
       return { steer, spin, front: c.z > 0, driven: car.awd || (c.z > 0) === car.fwd };   // integral: as quatro giram com o motor
     });
-    const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
+    const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null, tail };
     // chamas do escape (jato animado, faíscas e clarão à noite)
     const outs = (Array.isArray(L.exhaust[0]) ? L.exhaust : [L.exhaust]).map(e => new THREE.Vector3(e[0], e[1], -car.s.b - e[2]));
     v.fx = new ExhaustFx(this.scene, root, outs, { q: this.q, night: !!(this.theme.lamps || this.T.theme === 'noite' || this.T.theme === 'tunel'), size: outs.length > 1 ? 0.85 : 1.15 });
@@ -423,6 +436,7 @@ export class World {
     }
     const bv = c.body()[0], br = c.input.brake && bv > 0.5 || c.input.gas && bv < -0.8 || c.input.hb;   // de ré, o acelerador é o freio
     for (const m of v.brakeMeshes) m.emissiveIntensity = br ? 6 : 1.2;
+    if (v.tail) v.tail.material.opacity += ((br ? 0.55 : 0.16) - v.tail.material.opacity) * Math.min(1, dt * 12);
     v.fx.update(dt, c);
   }
 
@@ -480,7 +494,7 @@ export class World {
     const S = new THREE.Scene(), sr = this.sr = { scene: S, cam: new THREE.PerspectiveCamera(28, 1, 0.1, 120), vel: 0.3, car: null };
     S.background = canvasTex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#060504'); g.addColorStop(0.55, '#1a140f'); g.addColorStop(1, '#0d0b09'); x.fillStyle = g; x.fillRect(0, 0, w, h); }, false);
     S.fog = new THREE.Fog(0x0d0b09, 14, 34);
-    S.environment = this.envTex; S.environmentIntensity = 0.55;
+    sr.env = G.studioEnv(this.pmrem); S.environment = sr.env; S.environmentIntensity = 1.15;
     S.add(new THREE.HemisphereLight(0xfff1e0, 0x15100b, 0.5));
     const spot = (col, I, pos, shadow) => { const L = new THREE.SpotLight(col, I, 40, 0.55, 0.7, 2); L.position.set(...pos); L.target.position.set(0, 0.4, 0); if (shadow && this.renderer.shadowMap.enabled) { L.castShadow = true; L.shadow.mapSize.set(1024, 1024); L.shadow.bias = -0.0005; } S.add(L, L.target); return L; };
     spot(0xffffff, 520, [3, 9, 5], true); spot(0xffb347, 260, [-6, 4, -7]); spot(0xdfe8ff, 140, [-7, 3, 5]);
@@ -502,7 +516,8 @@ export class World {
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model), g = new THREE.Group();
     model.position.set(-(box.min.x + box.max.x) / 2, 0.08 - box.min.y, -(box.min.z + box.max.z) / 2);
-    g.add(model); sr.table.add(g); sr.car = g;
+    const cs = G.contactShadow(box.max.x - box.min.x + 0.5, box.max.z - box.min.z + 0.6, 0.85); cs.position.y = 0.083;
+    g.add(model, cs); sr.table.add(g); sr.car = g;
     if (sr.id !== d.id) sr.vel = 3.2; sr.id = d.id;
   }
   renderShowroom(dt) {
@@ -562,8 +577,13 @@ class Skids {
     for (let i = 0; i < max; i++) { const a = i * 4; idx.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], i * 6); }
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    const uv = new Float32Array(max * 8); for (let i = 0; i < max; i++) uv.set([0, 0, 1, 0, 0, 1, 1, 1], i * 8);
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide }));
+    // perfil da marca: bordas macias, miolo mais forte e riscos da banda de rodagem ao longo
+    const prof = canvasTex(64, 4, (x, w, h) => { const img = x.createImageData(w, h), r = rng(12); for (let i = 0; i < w; i++) { const u = (i + 0.5) / w, e = Math.min(1, Math.min(u, 1 - u) / 0.22), v = 255 * e * e * (3 - 2 * e) * (0.7 + 0.3 * r()); for (let j = 0; j < h; j++) img.data.set([v, v, v, 255], (j * w + i) * 4); } x.putImageData(img, 0, 0); }, false);
+    prof.colorSpace = THREE.NoColorSpace;
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, alphaMap: prof, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide }));
     m.frustumCulled = false; m.renderOrder = 2; scene.add(m);
   }
   add(ax, ay, bx, by, a, w = 0.24) {
