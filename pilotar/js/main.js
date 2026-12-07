@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.3';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.3';
-import { World, LADDER } from './render.js?v=3.3';
-import { Snd } from './audio.js?v=3.3';
-import { CARS, carById } from './cars.js?v=3.3';
-import { GRIP, trafficStep, coastY } from './city.js?v=3.3';
-import { Net } from './net.js?v=3.3';
-const VER = '3.3';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.4';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.4';
+import { World, LADDER } from './render.js?v=3.4';
+import { Snd } from './audio.js?v=3.4';
+import { CARS, carById } from './cars.js?v=3.4';
+import { GRIP, trafficStep, coastY } from './city.js?v=3.4';
+import { Net } from './net.js?v=3.4';
+const VER = '3.4';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -19,9 +19,9 @@ const opt = { track: store.get('track', 'serra'), mode: store.get('mode', 'drift
 const ASSIST = { forte: 0.85, media: 0.6, desligada: 0.15 };
 // assistências (por tipo de pneu: no modo drift o padrão é sem controle de tração), pneus na largada e desgaste
 const aidOf = phys => store.get('aid_' + phys, phys === 'drift' ? 'drift' : 'esporte');
-opt.aid = aidOf(opt.phys); opt.tt = store.get('tt', 'ideal'); opt.wear = store.get('wear', false); opt.box = store.get('box', 'auto'); opt.tires = store.get('tires', {});
+opt.aid = aidOf(opt.phys); opt.tt = store.get('tt', 'ideal'); opt.wear = store.get('wear', false); opt.box = store.get('box', 'auto'); opt.tires = store.get('tires', {}); opt.bias = store.get('bias', {});
 const tireOf = d => opt.tires[d.id] || 'orig';
-const carSpec = d => withCompound(withTires(d.spec, opt.phys), d.spec, tireOf(d));   // acerto (drift/normal) + pneu escolhido na garagem
+const carSpec = d => { const s = withCompound(withTires(d.spec, opt.phys), d.spec, tireOf(d)), b = opt.bias[d.id] || 0; return b ? { ...s, bbAdj: b } : s; };   // acerto (drift/normal) + pneu escolhido na garagem
 // cidade e clima; online: modo da partida
 Object.assign(opt, { hour: store.get('hour', 'dia'), traffic: store.get('traffic', true), weather: store.get('weather', 'limpo'), omode: store.get('omode', 'livre') });
 const curCfg = () => ({ track: opt.track, omode: opt.omode, hour: opt.hour, weather: opt.weather, traffic: opt.traffic });
@@ -776,6 +776,10 @@ function garageFill() {
   $('gTire').textContent = ti === 'orig' ? `original de fábrica (${TIRES[d.spec.tire].name.toLowerCase()})` : TIRES[ti].txt;
   $('gTires').innerHTML = TIRE_ORDER.map(id => `<button data-t="${id}" class="${id === ti ? 'sel' : ''}">${tn(id)}</button>`).join('');
   $('gTires').querySelectorAll('button').forEach(b => b.onclick = () => { opt.tires[d.id] = b.dataset.t; store.set('tires', opt.tires); garageFill(); if (d.id === opt.car) demoStart(); });
+  const BIAS = [-0.06, -0.03, 0, 0.03, 0.06], bi = opt.bias[d.id] || 0, bb0 = withTires(d.spec, opt.phys).bb || 0.66;
+  $('gBias').textContent = `${Math.round((bb0 + bi) * 100)}% na frente / ${Math.round((1 - bb0 - bi) * 100)}% atrás` + (bi ? ` (original ${Math.round(bb0 * 100)}%)` : ' (original)');
+  $('gBiasB').innerHTML = BIAS.map(v => `<button data-b="${v}" class="${v === bi ? 'sel' : ''}">${v ? (v > 0 ? '+' : '−') + Math.abs(v * 100) + '% frente' : 'Original'}</button>`).join('');
+  $('gBiasB').querySelectorAll('button').forEach(b => b.onclick = () => { opt.bias[d.id] = +b.dataset.b; store.set('bias', opt.bias); garageFill(); if (d.id === opt.car) demoStart(); });
   $('gPick').textContent = d.id === opt.car ? 'SELECIONADO ✓' : 'SELECIONAR';
 }
 function garageStep(d) { ui.gi = (ui.gi + d + CARS.length) % CARS.length; garageShow(); }
@@ -993,7 +997,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.3.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.4.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1018,6 +1022,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v3.3');
+  console.info('PILOTAR v3.4');
   requestAnimationFrame(frame);
 })();

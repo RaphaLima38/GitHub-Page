@@ -95,7 +95,7 @@ const PROFILES = {
     rpmRef: 7000, idle: [800, 2200], lumpyIdle: 0.05, idleBoost: 1.4,
     flapLoad: [0.3, 0.8], flapRpm: [2000, 4000], muff: [450, 900, 0.08], bypMix: 0.3,
     inRpm: [2500, 7000], inGain: 0.5, afterfire: 0.006, popScale: 0.4,
-    shift: { dur: 0.3, depth: 0.9, manual: true, pop: false }, vtec: null, gain: 1.1,
+    shift: { dur: 0.3, depth: 0.9, manual: true, pop: false }, vtec: null, gain: 1.6,
     prBase: 13, prTime: 0.00034, turb: 0.5, rad: 1.6,
     // desequilíbrio entre cilindros (medido numa gravação de Civic Si turbo: ordens 0,5–1,5 e ímpares fortes)
     imb: { amp: [1, 0.8, 1.14, 0.88], deg: [0, 1.5, -1, 2] },
