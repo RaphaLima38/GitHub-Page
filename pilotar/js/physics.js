@@ -36,8 +36,8 @@ export const SPEC_C63 = {
   power: 188000, fLow: 12800, drag: 0.45, roll: 16,
   steerMax: 0.6, steerRate: 5.2, steerBack: 8,
   gears: [17, 26, 36, 46, 56, 65, 75], hl: 2.3, hw: 0.95,
-  drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 720, down: 3300, shiftT: 0.1, wheelR: 0.34,
-  rpmK: 6,                                            // motor grande e pesado: o giro responde mais devagar
+  drive: 'rwd', rpmLo: 1500, rpmHi: 7200, idle: 720, down: 3300, shiftT: 0.18, wheelR: 0.34,
+  rpmK: 6, shiftCurve: true,                          // na troca o giro desce em curva suave enquanto a marcha entra                                            // motor grande e pesado: o giro responde mais devagar
   nLim: 3900,                                         // em ponto morto (parado na largada) a injeção segura em ~4.000 rpm
 };
 // "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
@@ -157,7 +157,7 @@ export class Car {
     else {
       if (this.gear < 1) this.gear = 1;
       const rpmAt = g => S.rpmLo + v / S.gears[g - 1] * (S.rpmHi - S.rpmLo);
-      if (rpmAt(this.gear) > S.rpmHi - 100 && this.gear < S.gears.length && this.thr > 0.2) { this.gear++; this.shiftCut = S.shiftT; }
+      if (rpmAt(this.gear) > S.rpmHi - 100 && this.gear < S.gears.length && this.thr > 0.2) { this.gear++; this.shiftCut = S.shiftT; this.shR0 = this.rpm; }
       else if (this.gear > 1 && rpmAt(this.gear) < S.down) {
         this.gear--; this.downshift = (this.downshift || 0) + 1;
         if (this.thr < 0.5 && v > 6) this.blipT = 0.17;                       // PDK: acelerada automática para igualar o giro
@@ -171,6 +171,9 @@ export class Car {
     if (this.neutral) {   // parado acelerando: sobe rápido até o corte e desce devagar (volante pesado)
       const nt = S.idle + this.thr * (S.nLim + 150 - S.idle);
       this.rpm += (nt - this.rpm) * Math.min(1, dt * (nt > this.rpm ? 14 : 2.2)); this.rpm = Math.min(this.rpm, S.nLim + 60);
+    } else if (S.shiftCurve && this.shiftCut > 0) {   // embreagem da próxima marcha puxando o giro para baixo (curva em S)
+      const u = 1 - this.shiftCut / S.shiftT, w = u < 0.15 ? 0 : u > 0.85 ? 1 : (u - 0.15) / 0.7;
+      this.rpm = this.shR0 + (tgtRpm - this.shR0) * w * w * (3 - 2 * w);
     } else this.rpm += (tgtRpm - this.rpm) * Math.min(1, dt * (S.rpmK || 10));
     if (this.thr < 0.1 && this.rpm > S.rpmHi * 0.8 && Math.random() < dt * 3) this.pop = Math.max(this.pop, 0.25);
     this.pop = Math.max(0, this.pop - dt);

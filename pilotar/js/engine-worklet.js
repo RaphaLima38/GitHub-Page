@@ -347,7 +347,10 @@ const V8_PROFILES = {
     rpmRef: 7200, idle: [680, 2300], limit: 7200, limDrop: 4200, limRise: [6500, 2000], limH: [260, 220],
     nLim: 3900, nCut: { limDrop: 2200, limRise: [4200, 1500], limH: [220, 200] },   // corte de ponto morto (~4.000 rpm, como no vídeo)
     eq: [[1250, 1.2, 1.2]],
-    afterfire: 0.01, popScale: 1.2, shift: { dur: 0.1, depth: 0.7 }, pre: 0.2, gain: 0.38,
+    afterfire: 0.01, popScale: 1.2, pre: 0.2, gain: 0.38,
+    // troca (7G SPEEDSHIFT): a ignição atrasa (ronco cai e fica áspero, "brap"), a marcha entra e o giro desce,
+    // a força volta aos poucos. Tempos em segundos: queda, segura, volta
+    shift: { cut: 0.03, hold: 0.13, ret: 0.1, depth: 0.6, rasp: 1.8, brap: [2, 3] },
   },
 };
 
@@ -386,7 +389,12 @@ class V8Processor extends AudioWorkletProcessor {
       const d = e.data;
       if ('neutral' in d) this.neutral = !!d.neutral;
       if (d.pop) this.popBurst(d.pop * pf.popScale);
-      if (d.shift) { this.shiftN = this.shiftT = Math.round(pf.shift.dur * fs); this.addPop(0.008 + this.rand() * 0.01, 0.45 + this.rand() * 0.2, 'crack'); }
+      if (d.shift) {
+        const S = pf.shift; this.shiftN = this.shiftT = Math.round((S.cut + S.hold + S.ret) * fs);
+        // "brap": a ignição atrasada queima parte da mistura no escape — alguns estalos curtos e grossos
+        let t = 0.012 + this.rand() * 0.01; const n = S.brap[0] + Math.floor(this.rand() * (S.brap[1] + 1));
+        for (let j = 0; j < n; j++) { this.addPop(t, 0.12 + this.rand() * 0.2, this.rand() < 0.2 ? 'bang' : 'crack'); t += 0.014 + this.rand() * 0.022; }
+      }
       if (d.blip) this.blipT = Math.round(0.16 * fs);
     };
   }
@@ -399,7 +407,12 @@ class V8Processor extends AudioWorkletProcessor {
       this.loadS += (loadT - this.loadS) * 0.002;
       let load = this.loadS, shiftG = 1;
       if (this.blipT > 0) { this.blipT--; load = Math.max(load, 0.85); }
-      if (this.shiftT > 0) { this.shiftT--; shiftG = 1 - pf.shift.depth * Math.sin(Math.PI * (1 - this.shiftT / this.shiftN)); }   // corte de ignição na troca
+      let rasp = 1;
+      if (this.shiftT > 0) {   // troca: cai em ~30 ms, segura enquanto o giro desce, volta suave
+        const S = pf.shift, e = (this.shiftN - this.shiftT--) / fs;
+        const cut = e < S.cut ? smooth(0, S.cut, e) : e < S.cut + S.hold ? 1 : 1 - smooth(0, S.ret, e - S.cut - S.hold);
+        shiftG = 1 - S.depth * cut; rasp = 1 + S.rasp * cut;
+      }
       // limitador: a injeção corta, o motor (pesado) cai algumas centenas de rpm, volta e corta de novo
       // limitador: a injeção corta, o giro cai um pouco, a injeção volta, ele sobe e corta de novo.
       // Engatado corta em 7.200; parado em ponto morto o M156 corta em ~4.000 (como no vídeo), mais devagar e mais fundo
@@ -440,7 +453,7 @@ class V8Processor extends AudioWorkletProcessor {
           const u = ph / 240, A = this.A[k], nzc = this.rand() - 0.5;
           const eA = this.eA[k] *= kA, eD = this.eD[k] *= kD, eT = this.eT[k] *= kT;
           // estouro da abertura (sobe na hora, cai em ~1-2 ms) + empurrão do pistão + turbulência dentro do próprio pulso
-          x = (A * (1 - eA) * eD + this.B[k] * 4 * u * (1 - u) + nzc * (A * pf.turb * eT + this.B[k] * 0.12)) * shiftG;
+          x = (A * (1 - eA) * eD + this.B[k] * 4 * u * (1 - u) + nzc * (A * pf.turb * rasp * eT + this.B[k] * 0.12)) * shiftG;
         }
         const R = this.run[k]; R.d.push(this.hdr[k].run(x)); const y = R.d.tap(R.t);
         if (pf.bank[k]) { b1 += y; f1 += x; } else { b0 += y; f0 += x; }
