@@ -3,7 +3,7 @@ import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './track
 import { World, LADDER } from './render.js?v=3.9';
 import { Snd } from './audio.js?v=3.9';
 import { CARS, carById } from './cars.js?v=3.9';
-import { GRIP, trafficStep, coastY } from './city.js?v=3.9';
+import { GRIP, coastY, riverX } from './cidade.js?v=3.9';
 import { Net } from './net.js?v=3.9';
 const VER = '3.9';
 
@@ -386,7 +386,7 @@ function update(dt) {
     if (cs.length === 2 && (!on || rem)) carCar(cs[0], cs[1], on);
   }
   if (rem && cones.length) coneHits(cs[1]);
-  if (T.city) (T.step || trafficStep)(T, dt, cs);
+  if (T.city) T.step(T, dt, cs);
   cs.forEach((c, i) => {
     if (i >= nl) { if (rem) tireFx(c, dt, false); return; }
     const sc = state.scores[i];
@@ -538,7 +538,7 @@ function hud() {
     const ps = $('psi' + k);
     if (c.s.turbo) { const v = (c.boost || 0) * 14.504; ps.textContent = `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(v > -1 && v < 10 ? 1 : 0)} psi`; ps.classList.toggle('on', v > 2); } else ps.textContent = '';
     $('score' + k).textContent = Math.round(sc.total).toLocaleString('pt-BR') + ' pts';
-    $('lap' + k).textContent = state.laps ? `Volta ${Math.min(c.lap + 1, state.laps)}/${state.laps}` : state.T.city ? state.T.district(c.x, c.y) + (state.knocked ? ` · cones ${state.knocked}` : '') : state.T.arena ? `Cones ${state.knocked}` : `Volta ${c.lap + 1}` + (c.best != null ? ` · melhor ${fmt(c.best)}` : '');
+    $('lap' + k).textContent = state.laps ? `Volta ${Math.min(c.lap + 1, state.laps)}/${state.laps}` : state.T.city ? state.T.district(c.x, c.y, c.z || 0) + (state.knocked ? ` · cones ${state.knocked}` : '') : state.T.arena ? `Cones ${state.knocked}` : `Volta ${c.lap + 1}` + (c.best != null ? ` · melhor ${fmt(c.best)}` : '');
     const box = $('combo' + k);
     box.classList.toggle('on', sc.combo > 0);
     if (sc.combo > 0) { $('comboPts' + k).textContent = Math.round(sc.combo).toLocaleString('pt-BR'); $('comboMul' + k).textContent = 'x' + sc.mult; $('comboAng' + k).textContent = `${Math.round(sc.angle)}°`; }
@@ -586,22 +586,36 @@ function hwyMap(x, W, H) {   // estrada: faixa reta centrada no carro, trânsito
   x.fillStyle = '#e8e4da'; for (const L of T.lanes) for (const a of L.cars) { const [px, py] = R(a.x, a.y); if (px > -4 && px < W + 4) x.fillRect(px - 2, py - 1, 4, 2); }
   state.cars.forEach((k, i) => { const [px, py] = R(k.x, k.y); x.fillStyle = i ? '#4cc3ff' : '#f5a524'; x.beginPath(); x.arc(px, py, 3.2, 0, 7); x.fill(); });
 }
+const RCOL = { expressa: '#f0a040', rampa: '#f0a040', anel: 'rgba(255,214,140,.85)', av: 'rgba(255,214,140,.85)', orla: 'rgba(255,214,140,.85)', beira: 'rgba(255,230,190,.75)', vila: 'rgba(225,205,175,.6)', serra: 'rgba(230,220,200,.6)', parque: 'rgba(200,225,190,.5)' };
 function drawCity(g, T, s, ox, oy, full) {
   g.lineJoin = g.lineCap = 'round';
-  const P = (x, y) => [x * s + ox, y * s + oy];
+  const P = (x, y) => [x * s + ox, y * s + oy], E = T.graph.edges;
   if (full) {
-    g.fillStyle = 'rgba(70,130,190,.45)'; g.beginPath(); g.moveTo(...P(0, T.bounds.maxY)); for (let x = 0; x <= T.bounds.maxX; x += 20) g.lineTo(...P(x, coastY(x))); g.lineTo(...P(T.bounds.maxX, T.bounds.maxY)); g.fill();
-    g.fillStyle = 'rgba(90,150,80,.35)'; g.fillRect(...P(486, 406), 224 * s, 184 * s);
-    g.fillStyle = 'rgba(70,130,190,.6)'; g.beginPath(); g.arc(...P(T.park.c[0], T.park.c[1]), T.park.lake * s, 0, 6.283); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.08)'; for (const b of T.buildings) g.fillRect(...P(b.x0, b.y0), (b.x1 - b.x0) * s, (b.y1 - b.y0) * s);
+    // mar, verde (parque, mata, serra), rio, lago e os prédios
+    g.fillStyle = 'rgba(60,120,180,.55)'; g.beginPath(); g.moveTo(...P(0, T.bounds.maxY + 400)); for (let x = 0; x <= T.bounds.maxX; x += 20) g.lineTo(...P(x, coastY(x) + 12)); g.lineTo(...P(T.bounds.maxX, T.bounds.maxY + 400)); g.fill();
+    g.fillStyle = 'rgba(225,205,150,.35)'; g.beginPath(); for (let x = 0; x <= T.bounds.maxX; x += 20) g.lineTo(...P(x, coastY(x) - 20)); for (let x = T.bounds.maxX; x >= 0; x -= 20) g.lineTo(...P(x, coastY(x) + 12)); g.fill();
+    const GREEN = { parque: 'rgba(90,150,80,.38)', mata: 'rgba(60,110,55,.4)', serra: 'rgba(80,115,60,.4)', ilha: 'rgba(90,150,80,.38)' };
+    for (const f of T.faces) { const c = GREEN[f.kind]; if (!c) continue; g.fillStyle = c; g.beginPath(); f.poly.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...P(p[0], p[1]))); g.fill(); }
+    g.strokeStyle = 'rgba(60,120,180,.7)'; g.lineWidth = 34 * s; g.beginPath(); for (let y = -40; y < T.bounds.maxY; y += 20) { if (y > coastY(riverX(y)) + 12) break; g.lineTo(...P(riverX(y), y)); } g.stroke();
+    const [lx, ly, rx, ry] = T.park.lake; g.fillStyle = 'rgba(60,120,180,.7)'; g.beginPath(); g.ellipse(...P(lx, ly), rx * s, ry * s, 0, 0, 6.283); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.13)';
+    for (const b of T.buildings) { const c = Math.cos(b.a), si = Math.sin(b.a), hw = b.w / 2, hd = b.d / 2; g.beginPath(); for (const [u, v] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]) g.lineTo(...P(b.x + u * c - v * si, b.y + u * si + v * c)); g.fill(); }
   }
-  for (const pass of [0, 1]) for (const r of T.roads) {
-    g.beginPath(); r.pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](...P(x, y))); if (r.closed) g.closePath();
-    g.strokeStyle = pass ? (r.kind === 'av' || r.kind === 'anel' ? 'rgba(255,214,140,.75)' : r.kind === 'trilha' ? 'rgba(200,180,140,.5)' : 'rgba(255,255,255,.55)') : 'rgba(0,0,0,.35)';
-    g.lineWidth = Math.max(pass ? 1.2 : 2.4, r.hw * 2 * s * (pass ? 0.75 : 1)); g.stroke();
+  // ruas (contorno escuro e a cor por tipo); viaduto e alças por cima
+  const order = E.filter(e => !e.elev).concat(E.filter(e => e.elev));
+  for (const pass of [0, 1]) for (const e of order) {
+    if (!full && !pass && !e.elev) continue;
+    g.beginPath(); e.pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](...P(x, y)));
+    g.strokeStyle = pass ? (RCOL[e.kind] || 'rgba(255,255,255,.6)') : 'rgba(0,0,0,.45)';
+    g.lineWidth = full ? Math.max(pass ? 1.1 : 2.2, e.K.hw * 2 * s * (pass ? 0.8 : 1.15)) : (e.elev ? 2.4 : e.K.lanes[0] + e.K.lanes[1] > 2 ? 1.6 : 0.7);
+    g.stroke();
   }
-  g.fillStyle = 'rgba(255,255,255,.4)'; for (const l of T.lots) g.fillRect(...P(l.x0, l.y0), (l.x1 - l.x0) * s, (l.y1 - l.y0) * s);
-  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = Math.max(1.5, 8 * s); for (const o of T.roundabouts) { g.beginPath(); g.arc(...P(o.x, o.y), (o.r - 4) * s, 0, 6.283); g.stroke(); }
+  // nomes dos bairros (no meio das quadras de cada um)
+  if (full) {
+    const D = new Map(); for (const f of T.faces) { if (!f.dist || f.dist === 'Rio' || f.dist === 'Mata do Rio') continue; const a = Math.abs(f.area) || 1, o = D.get(f.dist) || [0, 0, 0]; o[0] += f.cx * a; o[1] += f.cy * a; o[2] += a; D.set(f.dist, o); }
+    g.font = `600 ${Math.round(Math.max(10, 26 * s))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [n, o] of D) { const [x, y] = P(o[0] / o[2], o[1] / o[2]); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(n.toUpperCase(), x, y); g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText(n.toUpperCase(), x, y); }
+  }
 }
 // minimapa da cidade: janela de ~520 m que acompanha o seu carro
 function cityMap(x, W, H, rebuild) {
@@ -633,7 +647,7 @@ function makeCones(T) {
 }
 function demoStart() {
   const T = state.T = makeTrack(opt.mode === 'online' && Net.live && !Net.host && state.netCfg ? state.netCfg : curCfg()); world.build(T); Snd.setTheme(T.theme); perf.warm = 4;
-  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], carSpec(d)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; if (T.ground) { c.ground = T.ground; c.settle(sp[0][3] || 0); }
+  const d = carById(opt.car), sp = T.demo0 ? [T.demo0] : spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], carSpec(d)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; if (T.ground) { c.ground = T.ground; c.settle(sp[0][3] || 0); }
   state.cars = [c]; state.views = [world.addCar(c, d, paintOf(d))]; state.scores = [new DriftScore()];
   makeCones(T);
   drawMinimap(true);
@@ -653,7 +667,7 @@ function demoDrive(dt) {
     c.input = { gas: c.speed < lim ? 1 : 0, brake: c.speed > lim + 4 ? 1 : 0, steer: clamp(d * 2.2, -1, 1), hb: 0 };
   }
   for (let t = 0; t < dt; t += STEP) { c.step(STEP); collide(c, false); }
-  if (T.city) (T.step || trafficStep)(T, dt, [c]);
+  if (T.city) T.step(T, dt, [c]);
   tireFx(c, dt, true);
   world.smoke.update(dt, [c], WIND); world.syncCar(state.views[0], dt);
 }
@@ -942,7 +956,7 @@ function netSend(dt) {
     pop: r2(c.pop), n: c.neutral ? 1 : 0, ds: c.downshift || 0, bl: c.blipT > 0 ? 1 : 0, of: c.offroad ? 1 : 0, su: r2(c.surface), ax: r2(c.ax || 0), ay: r2(c.ay || 0),
     sc: Math.round(sc.total + (sc.combo || 0)), lap: c.lap, dn: c.done ? 1 : 0, fin: c.finish || 0 };
   if (c.ground) { m.z = r2(c.z); m.pp = r3(c.pit); m.pr = r3(c.rol); }
-  if (Net.host && state.T.city && g.n % 4 === 0) m.tr = state.T.lanes.flatMap(L => L.cars.map(a => [Math.round(a.d * 10) / 10, r2(a.v), a.stun > 0 ? Math.round(a.stun * 10) / 10 : 0]));
+  if (Net.host && state.T.traffic && g.n % 4 === 0) m.tr = state.T.traffic.pack(state.cars);
   Net.send(m);
 }
 function netRecv(m) {
@@ -952,14 +966,8 @@ function netRecv(m) {
   Net.jit += ((o - Net.off) - Net.jit) * 0.05;   // variação do atraso: o carro do outro é mostrado um pouco mais atrás se a rede oscila
   m.lt = m.ts + Net.off; B.push(m); if (B.length > 40) B.shift();
   const r = state.cars[1]; state.scores[1].total = m.sc; r.lap = m.lap; r.done = !!m.dn; r.finish = m.fin;
-  if (m.tr && !Net.host && state.T.city) {   // trânsito igual nos dois aparelhos
-    const lat = Net.rtt / 2000; let i = 0;
-    for (const L of state.T.lanes) for (const a of L.cars) {
-      const q = m.tr[i++]; if (!q) continue; const tgt = (q[0] + q[1] * lat) % L.L;
-      let e = tgt - a.d; if (e > L.L / 2) e -= L.L; if (e < -L.L / 2) e += L.L;
-      a.d = Math.abs(e) > 30 ? tgt : (a.d + e * 0.5 + L.L) % L.L; a.v = q[1]; a.stun = q[2];
-    }
-  }
+  if (m.tr && !Net.host && state.T.traffic) state.T.traffic.apply(m.tr, Net.rtt / 2000);   // trânsito e semáforos iguais nos dois aparelhos
+
 }
 // carro do outro: interpolado 100 ms atrás (ou projetado pela velocidade, se o pacote atrasar)
 const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };

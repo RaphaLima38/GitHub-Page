@@ -7,6 +7,7 @@
 // Via Expressa elevada a 8 m cruzando de leste a oeste, com trevo na Av. Central. Semente fixa: a mesma cidade
 // em qualquer aparelho (também no online). Metros; x para a direita, y para baixo (como as outras pistas).
 
+import { makeTraffic } from './transito.js?v=3.9';
 const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -948,8 +949,12 @@ export function buildCity(opts = {}) {
     surfAt: (x, y, z = 0) => { probe(x, y, z + 0.6); return PS; },
     edgeAt, lightOf, hillZ, districtOf, coastY, orlaY, riverX,
     X: demo.X, Y: demo.Y, TX: demo.TX, TY: demo.TY, S: demo.S, K: demo.K, N: demo.N, L: demo.L,
+    demo0: [demo.X[0], demo.Y[0], Math.atan2(demo.TY[0], demo.TX[0]), zs(demo.X[0], demo.Y[0])],
     ms: 0,
   };
+  // trânsito (o mesmo em todo aparelho: sorteio fixo)
+  const tr = T.traffic = makeTraffic(T, { lightOf, count: opts.traffic === false ? 0 : typeof opts.traffic === 'number' ? opts.traffic : 260, avoid: T.spawn });
+  T.lanes = [{ cars: tr.cars }]; T.step = (_, dt, P) => tr.step(dt, P); T.clock = 0;
   T.ms = performance.now() - t0;
   return T;
 }

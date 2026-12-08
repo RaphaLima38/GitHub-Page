@@ -3,7 +3,7 @@
 // objetos repetidos (postes, árvores, semáforos, carros parados) viram instâncias. As texturas são desenhadas aqui.
 // Mundo: x para a direita, y para baixo (planta); altura z. No three.js: (x, z, y).
 import * as THREE from 'three';
-import { lowCar } from './city3d.js?v=3.9';
+import { lowCar, lowCarLights } from './city3d.js?v=3.9';
 import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=3.9';
 
 const TILE = 200, NX = Math.ceil(CW / TILE), NY = Math.ceil(CH / TILE);
@@ -780,6 +780,27 @@ export function buildCity4(W, T, helpers) {
     if (D.length) W.deckDef = { list: D, color: th.lamps, angle: 1.15, pen: 0.3, cut: 30, E0: 4, decay: 1 };
   }
 
+  // ------------------------------------------------ trânsito: um desenho repetido para todos os carros (os longe ficam escondidos)
+  const TC = T.traffic ? T.traffic.cars : [];
+  if (TC.length) {
+    const tm = fx.traffic = new THREE.InstancedMesh(PG.car, M.car, TC.length);
+    TC.forEach((a, i) => tm.setColorAt(i, col.set(a.col))); tm.instanceColor.needsUpdate = true;
+    tm.castShadow = !low; tm.receiveShadow = !low; tm.frustumCulled = false; S.add(tm);
+    if (night) { const tl = fx.trafficLights = new THREE.InstancedMesh(lowCarLights(), new THREE.MeshBasicMaterial({ vertexColors: true }), TC.length); tl.frustumCulled = false; S.add(tl); }
+    fx.cars = TC;
+  } else fx.cars = [];
+  const QP = new THREE.Quaternion(), ZA = new THREE.Vector3(0, 0, 1), ZERO = new THREE.Vector3(0, 0, 0);
+  fx.drawTraffic = function () {
+    const tm = this.traffic; if (!tm) return; const tl = this.trafficLights;
+    for (let i = 0; i < TC.length; i++) {
+      const a = TC[i];
+      if (a.pd > 450) M4.compose(V.set(a.x, -50, a.y), QQ.identity(), ZERO);
+      else { QQ.setFromAxisAngle(UP, -a.h).multiply(QP.setFromAxisAngle(ZA, Math.atan(a.pt || 0))); M4.compose(V.set(a.x, a.z, a.y), QQ, SC.set(1, 1, 1)); }
+      tm.setMatrixAt(i, M4); if (tl) tl.setMatrixAt(i, M4);
+    }
+    tm.instanceMatrix.needsUpdate = true; if (tl) tl.instanceMatrix.needsUpdate = true;
+  };
+
   // ------------------------------------------------ gerente dos blocos
   const R_BUILD = 330, R_DROP = 520;
   const dist = (t, x, y) => Math.hypot(Math.max(0, t.x0 - x, x - t.x0 - TILE), Math.max(0, t.y0 - y, y - t.y0 - TILE));
@@ -790,7 +811,7 @@ export function buildCity4(W, T, helpers) {
   // começo: os blocos em volta da largada prontos antes do primeiro quadro
   { const [x, y] = center(); for (const t of tiles) if (dist(t, x, y) < 240) runAll(t, false); }
   fx.update = function (dt) {
-    this.t += dt; T.clock = (T.clock || 0) + dt;
+    this.t += dt; if (!T.traffic) T.clock = (T.clock || 0) + dt;
     const [x, y] = center(), t0 = performance.now();
     for (const t of [...this.built]) if (dist(t, x, y) > R_DROP) drop(t);
     // bloco onde está a câmera: na hora; os outros: alguns milissegundos por quadro, do mais perto para o mais longe
@@ -815,6 +836,7 @@ export function buildCity4(W, T, helpers) {
         if (ch) sg.mesh.instanceColor.needsUpdate = sg.top.instanceColor.needsUpdate = true;
       }
     }
+    this.drawTraffic();
     if (this.water) { this.water.offset.x = this.t * 0.004; this.water.offset.y = Math.sin(this.t * 0.2) * 0.01; }
     for (const b of this.boats) { b.position.y = BEACH.sea + Math.sin(this.t * 1.3 + b.userData.ph) * 0.15; b.rotation.z = Math.sin(this.t * 0.9 + b.userData.ph) * 0.04; }
     for (const j of this.jets) { const s = 1 + Math.sin(this.t * 6) * 0.05; j.scale.set(s, 1 + Math.sin(this.t * 4.3 + j.position.x) * 0.08, s); }
