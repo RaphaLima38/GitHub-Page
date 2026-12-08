@@ -257,7 +257,7 @@ function wallSegs(c, walls, sc) {
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
     const qx = ax + dx * t, qy = ay + dy * t, nx = -dy / Math.sqrt(l2), ny = dx / Math.sqrt(l2);
     const side = (px - qx) * nx + (py - qy) * ny;
-    if (side < 0.3 && side > -6 && t > 0 && t < 1) hitWall(c, px, py, -nx, -ny, 0.3 - side, sc);
+    if (side < 0.3 && side > -(w[6] || 6) && t > 0 && t < 1) hitWall(c, px, py, -nx, -ny, 0.3 - side, sc);
   }
 }
 // carro (caixa orientada) contra caixa orientada: eixo de menor sobreposição (SAT)
