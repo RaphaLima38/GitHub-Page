@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=4.1';
-import { buildCity4 } from './cidade3d.js?v=4.1';
-import { buildHighway } from './estrada3d.js?v=4.1';
-import { ExhaustFx } from './flames.js?v=4.1';
-import * as G from './gfx.js?v=4.1';
+import { rng } from './tracks.js?v=4.2';
+import { buildCity4 } from './cidade3d.js?v=4.2';
+import { buildHighway } from './estrada3d.js?v=4.2';
+import { ExhaustFx } from './flames.js?v=4.2';
+import * as G from './gfx.js?v=4.2';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z), V2 = new THREE.Vector2();
@@ -77,6 +77,18 @@ function noiseFill(x, w, h, base, amp, seed = 1) {
 
 // alívio automático para PCs fracos: cada passo tira primeiro o que menos aparece
 // (s = escala da resolução; soft = sombra suave; shadows/bloom = liga/desliga; smoke = nível da fumaça)
+// objetos repetidos espalhados pela pista inteira: um grupo por pedaço de 120 m, para o que está fora da tela (e da
+// sombra) ser descartado inteiro; `o` é o InstancedMesh modelo (geometria e material), que não entra na cena
+function splitInst(scene, o, mats, cols, cast, recv = false, cell = 120) {
+  const B = new Map(), p = new THREE.Vector3();
+  mats.forEach((m, i) => { p.setFromMatrixPosition(m); const k = Math.floor(p.x / cell) + ':' + Math.floor(p.z / cell); let b = B.get(k); if (!b) B.set(k, b = []); b.push(i); });
+  for (const ids of B.values()) {
+    const g = new THREE.InstancedMesh(o.geometry, o.material, ids.length);
+    ids.forEach((id, j) => { g.setMatrixAt(j, mats[id]); if (cols) g.setColorAt(j, cols[id]); });
+    g.castShadow = !!cast; g.receiveShadow = recv; g.computeBoundingSphere(); scene.add(g);
+  }
+  o.dispose();
+}
 export const LADDER = [
   { s: 1, txt: 'qualidade cheia' },
   { s: 0.85, aa: 4, txt: 'resolução 85%' },
@@ -101,7 +113,7 @@ export class World {
     r.shadowMap.enabled = Q.shadow > 0; r.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 1, 1, 1500);
-    this.pmrem = new THREE.PMREMGenerator(r);
+    this.pmrem = new THREE.PMREMGenerator(r); G.shadowPass(r, () => this.shadowHook);
     this.cam = { x: 0, y: 0, h: 60, init: false }; this.cutU = G.cutUniforms();
     if (Q.post) this.post = new G.Post(r, Q.post);
     this.hlU = G.beamUniforms();   // facho dos faróis e lanternas no chão (ver G.HL_FRAG)
@@ -137,7 +149,7 @@ export class World {
   // carrega os modelos de todos os carros (progresso somado)
   async loadCars(defs, onProgress) {
     const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-    const prog = defs.map(() => 0); this.templates = {};
+    const prog = defs.map(() => 0); this.templates = {}; await G.simplifierReady;
     await Promise.all(defs.map((d, i) => loader.loadAsync(d.model, e => {
       if (e.total) { prog[i] = e.loaded / e.total; onProgress && onProgress(prog.reduce((a, b) => a + b) / defs.length); }
     }).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })));
@@ -176,7 +188,7 @@ export class World {
   build(T) {
     const th = this.theme = weatherTheme(THEMES[T.theme], T.weather); const S = this.scene;
     while (S.children.length) S.remove(S.children[0]);
-    this.T = T; this.cars = []; this.dynamic = []; this.lampDef = null; this.cityFx = null;
+    this.T = T; this.cars = []; this.dynamic = []; this.lampDef = null; this.cityFx = null; this.shadowHook = null;
     if (this.lampSys) { this.lampSys.dispose(); this.lampSys = null; }
     if (this.deckSys) { this.deckSys.dispose(); this.deckSys = null; }
     this.lampDef = this.deckDef = null; this.patchOpt = null;
@@ -204,7 +216,8 @@ export class World {
     const tile = T.theme === 'tarde' ? 8 : 24;
     gTex.repeat.set((W + 400) / tile, (H + 400) / tile);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 400, H + 400), new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.95 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, T.v4 ? -3.6 : 0, cy); ground.receiveShadow = true; ground.userData.ground = true; S.add(ground); this.ground = ground;
+    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, T.v4 ? -3.6 : -0.01, cy); ground.renderOrder = 2; ground.receiveShadow = true;   // (desenhado por último: só pinta o que nada cobriu)
+    ground.userData.ground = true; S.add(ground); this.ground = ground;
     if (T.hwy) this.cityFx = buildHighway(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.v4) this.cityFx = buildCity4(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.arena) this.buildArena(T); else this.buildRoad(T);
@@ -307,13 +320,13 @@ export class World {
     }
     const crown = new THREE.InstancedMesh(!this.Q.crown ? new THREE.IcosahedronGeometry(1.9, 1) : G.crownGeo(1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, vertexColors: !!this.Q.crown }), pts.length);
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0x4a3626 }), pts.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-    pts.forEach(([x, y, s], i) => {
-      m.compose(V3(x, 3.6 * s, y), q.setFromEuler(new THREE.Euler(r(), r() * 6, r())), V3(s, s * 1.25, s)); crown.setMatrixAt(i, m);
-      crown.setColorAt(i, c.setHSL(0.24 + r() * 0.08, 0.42 + r() * 0.18, 0.17 + r() * 0.09));
-      m.compose(V3(x, 1.1 * s, y), new THREE.Quaternion(), V3(s, s, s)); trunk.setMatrixAt(i, m);
+    const q = new THREE.Quaternion(), cm = [], cc = [], tm = [];
+    pts.forEach(([x, y, s]) => {
+      cm.push(new THREE.Matrix4().compose(V3(x, 3.6 * s, y), q.setFromEuler(new THREE.Euler(r(), r() * 6, r())), V3(s, s * 1.25, s)));
+      cc.push(new THREE.Color().setHSL(0.24 + r() * 0.08, 0.42 + r() * 0.18, 0.17 + r() * 0.09));
+      tm.push(new THREE.Matrix4().compose(V3(x, 1.1 * s, y), new THREE.Quaternion(), V3(s, s, s)));
     });
-    crown.castShadow = trunk.castShadow = true; this.scene.add(crown, trunk);
+    splitInst(this.scene, crown, cm, cc, true); splitInst(this.scene, trunk, tm, null, true);
   }
   buildings(T) {
     const r = rng(33), b = T.bounds, list = [];
@@ -324,9 +337,7 @@ export class World {
     }
     const win = canvasTex(64, 128, (x, w, h) => { x.fillStyle = '#0b0c10'; x.fillRect(0, 0, w, h); const r2 = rng(4); for (let j = 4; j < h; j += 10) for (let i = 4; i < w; i += 10) if (r2() < 0.35) { x.fillStyle = r2() < 0.8 ? '#ffcf8a' : '#bcd8ff'; x.globalAlpha = 0.4 + r2() * 0.6; x.fillRect(i, j, 5, 6); } });
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.8, emissive: 0xffffff, emissiveMap: win, emissiveIntensity: 0.9 }), list.length);
-    const m = new THREE.Matrix4();
-    list.forEach(([x, y, w, d, hgt], i) => { m.compose(V3(x, hgt / 2, y), new THREE.Quaternion(), V3(w, hgt, d)); mesh.setMatrixAt(i, m); });
-    mesh.castShadow = true; mesh.receiveShadow = true; this.scene.add(mesh);
+    splitInst(this.scene, mesh, list.map(([x, y, w, d, hgt]) => new THREE.Matrix4().compose(V3(x, hgt / 2, y), new THREE.Quaternion(), V3(w, hgt, d))), null, true, true);
     if (this.Q.full) this.scene.add(G.aoSkirts(list.map(([x, y, w, d]) => [x, y, w, d, 0]), 3, 0.4));
   }
   lamps(T, every, off, both = false) {
@@ -337,9 +348,7 @@ export class World {
       list.push([hx, 5.35, hz, tx, tz]);
     }
     const head = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.25, 0.6), new THREE.MeshStandardMaterial({ color: 0x222222, emissive: th.lamps, emissiveIntensity: 2.2 }), heads.length);
-    const m = new THREE.Matrix4();
-    heads.forEach(([x, y], i) => { m.compose(V3(x, 5.5, y), new THREE.Quaternion(), V3(1, 1, 1)); head.setMatrixAt(i, m); });
-    this.scene.add(head);
+    splitInst(this.scene, head, heads.map(([x, y]) => new THREE.Matrix4().makeTranslation(x, 5.5, y)), null, false);
     // a luz em si (ver G.LampSystem): cone largo virado para a pista
     this.lampDef = { list, color: th.lamps, angle: 1.15, pen: 0.3, cut: 24, E0: both ? 2.4 : 4, decay: 1 };   // (túnel: dos dois lados, mais perto)
   }
@@ -417,6 +426,10 @@ export class World {
       spin.attach(w); if (tires.length) spin.attach(near(tires)); if (discs.length) steer.attach(near(discs));
       return { steer, spin, front: c.z > 0, left: c.x > 0, y0: c.y, driven: car.awd || (c.z > 0) === car.fwd };   // integral: as quatro giram com o motor
     });
+    // menos desenhos: na corrida as peças com o mesmo material viram uma só (carroceria e cada roda) e a sombra de
+    // cada parte rígida é um desenho só (a garagem continua com o modelo original)
+    G.mergeRigid(model); G.shadowProxy(model);
+    for (const p of pivots) { const st = new Set([p.spin]); G.mergeRigid(p.spin); G.mergeRigid(p.steer, st); G.shadowProxy(p.spin); G.shadowProxy(p.steer, st); }
     const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
     // chamas do escape (jato animado, faíscas e clarão à noite)
     const outs = (Array.isArray(L.exhaust[0]) ? L.exhaust : [L.exhaust]).map(e => new THREE.Vector3(e[0], e[1], -car.s.b - e[2]));

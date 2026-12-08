@@ -3,8 +3,9 @@
 // objetos repetidos (postes, árvores, semáforos, carros parados) viram instâncias. As texturas são desenhadas aqui.
 // Mundo: x para a direita, y para baixo (planta); altura z. No three.js: (x, z, y).
 import * as THREE from 'three';
-import { lowCar, lowCarLights } from './carro3d.js?v=4.1';
-import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.1';
+import { lowCar, lowCarLights } from './carro3d.js?v=4.2';
+import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.2';
+import { SHADOW_MATS } from './gfx.js?v=4.2';
 
 const TILE = 200, NX = Math.ceil(CW / TILE), NY = Math.ceil(CH / TILE);
 const rngf = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -671,7 +672,8 @@ export function buildCity4(W, T, helpers) {
   // ------------------------------------------------ objetos repetidos de um bloco (instâncias)
   const M4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   const mat4 = (x, y, z, a, sx = 1, sy = 1, sz = 1) => M4.compose(V.set(x, z, y), QQ.setFromAxisAngle(UP, -a), SC.set(sx, sy, sz));
-  const inst = (g, geo, mat, list, fn, shadow = true) => { if (!list.length) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((o, i) => fn(o, i, m)); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.castShadow = shadow && !low; m.receiveShadow = !low; m.computeBoundingSphere(); g.add(m); return m; };
+  const inst = (g, geo, mat, list, fn, shadow = true) => { if (!list.length) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((o, i) => fn(o, i, m)); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.castShadow = false; if (shadow && !low && SHI) SHI.push(m); m.receiveShadow = !low; m.computeBoundingSphere(); g.add(m); return m; };
+  let SHI = null;   // objetos repetidos do bloco que fazem sombra (vão para a sombra do bloco)
   const LC = [C(0xff2a1a), C(0xffb31a), C(0x22ff77)];
   function props(t, g) {
     const gz = H.gz;
@@ -723,14 +725,51 @@ export function buildCity4(W, T, helpers) {
     let c = 0; for (const b of t.B) { HS.building(b, B, rngf(b.s + 1)); if (++c % 6 === 0) yield; }
     for (const m of t.muros) HS.muro(m, B);
     yield;
-    const g = new THREE.Group(); g.name = 'bloco' + t.i;
+    const g = new THREE.Group(); g.name = 'bloco' + t.i; const cast = [];
     for (const [name, b] of bufs) {
       if (b.empty) continue; const [mat, fl] = MAT[name], m = new THREE.Mesh(b.geo(), mat);
-      m.receiveShadow = true; m.castShadow = fl === 's' || fl === 'd'; if (fl !== 's') m.userData.ground = true; if (fl === 'd') m.userData.deck = true;
+      m.receiveShadow = true; m.castShadow = false; if (fl !== 's') m.userData.ground = true; if (fl === 'd') m.userData.deck = true;
+      m.renderOrder = fl === 'g' ? 1 : 0;   // chão por último: o que fica em cima (prédio, árvore, carro) já tampou
+      if ((fl === 's' || fl === 'd') && name !== 'paintD') cast.push([b.p, b.i, mat.side === THREE.FrontSide ? 0 : 1]);
       g.add(m);
     }
-    props(t, g);
+    SHI = []; props(t, g); const ins = SHI; SHI = null;
+    yield;
+    if (!low) shadowChunks(t, g, cast, ins);
     return g;
+  }
+  // sombra do bloco: tudo o que projeta sombra (prédios, viaduto, postes, árvores, carros parados) junto, em pedaços
+  // de 50 m — um desenho por pedaço, só na passada da sombra (antes era um por material e por objeto repetido)
+  const CS = 50, CN = TILE / CS, SM4 = new THREE.Matrix4(), SV = new THREE.Vector3();
+  function shadowChunks(t, g, cast, ins) {
+    const C = new Map();
+    const add = (pos, idx, side) => {
+      const nv = pos.length / 3, rk = new Int32Array(nv).fill(-1), ri = new Int32Array(nv);
+      let ch = null, kc = -1;
+      const put = v => { if (rk[v] !== kc) { rk[v] = kc; ri[v] = ch.p.length / 3; ch.p.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); } ch.i.push(ri[v]); };
+      for (let q = 0; q < idx.length; q += 3) {
+        const a = idx[q], b = idx[q + 1], c = idx[q + 2], cx = (pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3, cy = (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3;
+        const k = (clamp(Math.floor((cx - t.x0) / CS), 0, CN - 1) + clamp(Math.floor((cy - t.y0) / CS), 0, CN - 1) * CN) * 2 + side;
+        if (k !== kc) { kc = k; ch = C.get(k); if (!ch) C.set(k, ch = { p: [], i: [] }); }
+        put(a); put(b); put(c);
+      }
+    };
+    for (const [p, i, side] of cast) add(p, i, side);
+    for (const m of ins) {
+      const geo = m.geometry, pa = geo.attributes.position, n = pa.count, side = m.material.side === THREE.FrontSide ? 0 : 1, tmp = new Float32Array(n * 3);
+      const idx = geo.index ? geo.index.array : Uint32Array.from({ length: n }, (_, k) => k), flip = [];
+      for (let k = 0; k < m.count; k++) {
+        SM4.fromArray(m.instanceMatrix.array, k * 16);
+        for (let v = 0; v < n; v++) { SV.fromBufferAttribute(pa, v).applyMatrix4(SM4); tmp[v * 3] = SV.x; tmp[v * 3 + 1] = SV.y; tmp[v * 3 + 2] = SV.z; }
+        if (SM4.determinant() < 0) { if (!flip.length) for (let q = 0; q < idx.length; q += 3) flip.push(idx[q], idx[q + 2], idx[q + 1]); add(tmp, flip, side); } else add(tmp, idx, side);
+      }
+    }
+    const sg = new THREE.Group(); sg.visible = false; g.add(sg); g.userData.sg = sg;   // só aparece na passada da sombra
+    for (const [k, ch] of C) {
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(ch.p, 3));
+      geo.setIndex(ch.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(ch.i, 1) : new THREE.Uint16BufferAttribute(ch.i, 1)); geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, SHADOW_MATS[k & 1]); m.castShadow = true; m.receiveShadow = false; m.name = 'sombra'; sg.add(m);
+    }
   }
   const diskJ = (b, x, y, z, r, seg, cl, jit, rr) => { const c0 = b.vert(x, y, z, 0, 1, 0, 0, 0, cl), k = b.v; for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2, R = r * (1 + (rr() - 0.5) * jit); b.vert(x + Math.cos(a) * R, y + Math.sin(a) * R, z, 0, 1, 0, 0, 0, cl); } for (let i = 0; i < seg; i++) b.tri(c0, k + i, k + (i + 1) % seg); };
 
@@ -790,22 +829,25 @@ export function buildCity4(W, T, helpers) {
     if (night) { const tl = fx.trafficLights = new THREE.InstancedMesh(lowCarLights(), new THREE.MeshBasicMaterial({ vertexColors: true }), TC.length); tl.frustumCulled = false; S.add(tl); }
     fx.cars = TC;
   } else fx.cars = [];
-  const QP = new THREE.Quaternion(), ZA = new THREE.Vector3(0, 0, 1), ZERO = new THREE.Vector3(0, 0, 0);
+  const QP = new THREE.Quaternion(), ZA = new THREE.Vector3(0, 0, 1);
+  // só os carros perto da câmera vão para a placa de vídeo (os outros nem entram no desenho nem na sombra)
+  const TCOL = TC.map(a => new THREE.Color(a.col));
   fx.drawTraffic = function () {
-    const tm = this.traffic; if (!tm) return; const tl = this.trafficLights;
+    const tm = this.traffic; if (!tm) return; const tl = this.trafficLights, [cx, cy] = center(); let n = 0;
     for (let i = 0; i < TC.length; i++) {
-      const a = TC[i];
-      if (a.pd > 450) M4.compose(V.set(a.x, -50, a.y), QQ.identity(), ZERO);
-      else { QQ.setFromAxisAngle(UP, -a.h).multiply(QP.setFromAxisAngle(ZA, Math.atan(a.pt || 0))); M4.compose(V.set(a.x, a.z, a.y), QQ, SC.set(1, 1, 1)); }
-      tm.setMatrixAt(i, M4); if (tl) tl.setMatrixAt(i, M4);
+      const a = TC[i], dx = a.x - cx, dy = a.y - cy; if (dx * dx + dy * dy > 170 * 170) continue;
+      QQ.setFromAxisAngle(UP, -a.h).multiply(QP.setFromAxisAngle(ZA, Math.atan(a.pt || 0))); M4.compose(V.set(a.x, a.z, a.y), QQ, SC.set(1, 1, 1));
+      tm.setMatrixAt(n, M4); tm.setColorAt(n, TCOL[i]); if (tl) tl.setMatrixAt(n, M4); n++;
     }
-    tm.instanceMatrix.needsUpdate = true; if (tl) tl.instanceMatrix.needsUpdate = true;
+    tm.count = n; tm.instanceMatrix.needsUpdate = tm.instanceColor.needsUpdate = true; if (tl) { tl.count = n; tl.instanceMatrix.needsUpdate = true; }
   };
 
   // ------------------------------------------------ gerente dos blocos
   const R_BUILD = 330, R_DROP = 520;
   const dist = (t, x, y) => Math.hypot(Math.max(0, t.x0 - x, x - t.x0 - TILE), Math.max(0, t.y0 - y, y - t.y0 - TILE));
-  const finish = (t, g, patch) => { t.group = g; S.add(g); fx.built.add(t); if (patch) W.patch(g); };
+  // bloco pronto: parado (a posição de cada peça não é recalculada todo quadro)
+  const finish = (t, g, patch) => { t.group = g; S.add(g); fx.built.add(t); if (patch) W.patch(g); g.updateMatrixWorld(true); g.traverse(o => { o.matrixAutoUpdate = false; }); g.matrixWorldAutoUpdate = false; };
+  W.shadowHook = on => { for (const t of fx.built) if (t.group && t.group.visible && t.group.userData.sg) t.group.userData.sg.visible = on; };
   const drop = t => { S.remove(t.group); t.group.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); }); t.group = null; t.sig = null; fx.built.delete(t); };
   const runAll = (t, patch) => { const it = buildTile(t); let r; while (!(r = it.next()).done); finish(t, r.value, patch); };
   const center = () => W.cam && W.cam.init ? [W.cam.x, W.cam.y] : [T.spawn[0][0], T.spawn[0][1]];
@@ -816,6 +858,8 @@ export function buildCity4(W, T, helpers) {
     const [x, y] = center(), t0 = performance.now();
     for (const t of [...this.built]) if (dist(t, x, y) > R_DROP) drop(t);
     // bloco onde está a câmera: na hora; os outros: alguns milissegundos por quadro, do mais perto para o mais longe
+    // blocos longe da tela e da sombra que cai nela ficam fora da conta (nem são percorridos)
+    const vis = 1.25 * (W.cam && W.cam.h || 80) + 90; for (const t of this.built) t.group.visible = dist(t, x, y) < vis;
     const want = tiles.filter(t => !t.group && dist(t, x, y) < R_BUILD).sort((a, b) => dist(a, x, y) - dist(b, x, y));
     for (const t of want) if (dist(t, x, y) === 0 && t !== this.genT) runAll(t, true);
     const budget = low ? 3 : 5;

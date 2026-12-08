@@ -1,12 +1,12 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.1';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.1';
-import { World, LADDER } from './render.js?v=4.1';
-import { Snd } from './audio.js?v=4.1';
-import { CARS, carById } from './cars.js?v=4.1';
-import { GRIP, coastY, riverX } from './cidade.js?v=4.1';
-import { Net } from './net.js?v=4.1';
-import { Painel } from './painel.js?v=4.1';
-const VER = '4.1';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.2';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.2';
+import { World, LADDER } from './render.js?v=4.2';
+import { Snd } from './audio.js?v=4.2';
+import { CARS, carById } from './cars.js?v=4.2';
+import { GRIP, coastY, riverX } from './cidade.js?v=4.2';
+import { Net } from './net.js?v=4.2';
+import { Painel } from './painel.js?v=4.2';
+const VER = '4.2';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -518,56 +518,63 @@ function results(first) {
 }
 
 // ---------------------------------------------------------------- HUD e minimapa
-const PAINEL = [];
+// (o HTML só é mexido quando o valor muda: escrever todo quadro obriga o navegador a refazer estilo e layout)
+const PAINEL = [], EL = {}, el = id => EL[id] || (EL[id] = $(id));
+const tx = (id, v) => { const e = el(id); v = String(v); if (e._t !== v) { e._t = v; e.textContent = v; } return e; };
+const cls = (id, v) => { const e = el(id); if (e._c !== v) { e._c = v; e.className = v; } return e; };
+const sty = (e, k, v) => { const c = '_s' + k; if (e[c] !== v) { e[c] = v; e.style[k] = v; } };
+const tog = (e, k, on) => { on = !!on; const c = '_k' + k; if (e[c] !== on) { e[c] = on; e.classList.toggle(k, on); } };
 function hud() {
-  const sfx = $('speedFx'), c0 = state.cars && state.cars[0];   // vinheta leve em alta velocidade
-  sfx.style.opacity = state.phase === 'menu' || state.two || !c0 ? 0 : (clamp((c0.speed - 46) / 30, 0, 1) * 0.75).toFixed(2);
+  const c0 = state.cars && state.cars[0];   // vinheta leve em alta velocidade
+  sty(el('speedFx'), 'opacity', String(state.phase === 'menu' || state.two || !c0 ? 0 : (clamp((c0.speed - 46) / 30, 0, 1) * 0.75).toFixed(2)));
   if (state.phase === 'menu') return;
   const cs = state.cars;
-  $('timer').textContent = state.limit ? fmt(Math.max(0, state.limit - state.raceT)) : fmt(state.raceT);
+  tx('timer', state.limit ? fmt(Math.max(0, state.limit - state.raceT)) : fmt(state.raceT));
   if (state.online) {
     const r = cs[1], g = state.rem;
-    $('rival').textContent = g.gone ? 'RIVAL SAIU' : `RIVAL · ${r.def.short} · ${Math.round(state.scores[1].total).toLocaleString('pt-BR')} pts · ${Math.round(Math.hypot(r.x - cs[0].x, r.y - cs[0].y))} m · ${Math.round(Net.rtt)} ms ${Net.direct ? 'direto' : 'via servidor'}`;
+    tx('rival', g.gone ? 'RIVAL SAIU' : `RIVAL · ${r.def.short} · ${Math.round(state.scores[1].total).toLocaleString('pt-BR')} pts · ${Math.round(Math.hypot(r.x - cs[0].x, r.y - cs[0].y))} m · ${Math.round(Net.rtt)} ms ${Net.direct ? 'direto' : 'via servidor'}`);
   }
-  const now0 = performance.now(), hdt = Math.min(0.1, (now0 - (hud.t || now0)) / 1000); hud.t = now0;
+  const now0 = performance.now(), hdt = Math.min(0.1, (now0 - (hud.t || now0)) / 1000); hud.t = now0; hud.n = (hud.n || 0) + 1;
   cs.slice(0, state.online ? 1 : cs.length).forEach((c, i) => {
     const sc = state.scores[i], k = i + 1;
-    // painel de instrumentos do carro (some um pouco quando o carro passa atrás dele na tela)
+    // painel de instrumentos do carro (some um pouco quando o carro passa atrás dele na tela); a posição dele na
+    // tela é lida de vez em quando (ler todo quadro obrigaria o navegador a refazer o layout)
     const P = PAINEL[i] || (PAINEL[i] = new Painel($('cluster' + k)));
-    if (P.car !== c) { P.car = c; P.set(c.def); }
+    if (P.car !== c) { P.car = c; P.set(c.def); P.rect = null; }
     P.draw(c, hdt);
+    if (!P.rect || (P.rk = (P.rk || 0) + 1) % 30 === 0) P.rect = P.cv.getBoundingClientRect();
     if (!(hud.v)) hud.v = world.camera.position.clone();
-    const v = hud.v.set(c.x, c.z || 0, c.y).project(world.camera), r = P.cv.getBoundingClientRect(), px = (v.x + 1) / 2 * innerWidth, py = (1 - v.y) / 2 * innerHeight;
-    P.cv.classList.toggle('dim', px > r.left - 30 && px < r.right + 30 && py > r.top - 40 && py < r.bottom + 10);
-    $('spd' + k).textContent = Math.round(c.speed * 3.6);
-    const ge = $('gear' + k), rb = $('rpm' + k);
-    ge.textContent = c.gear === -1 ? 'R' : c.speed < 0.3 && !c.thr && !c.manual ? 'N' : c.gear;
-    ge.classList.toggle('man', !!c.manual); ge.classList.toggle('deny', c.deny > 0);
-    rb.style.width = `${clamp((c.rpm - 900) / (c.s.rpmHi - 800), 0, 1) * 100}%`;
-    rb.classList.toggle('red', c.rpm > c.s.rpmHi - 600); rb.classList.toggle('shift', c.gear > 0 && c.rpm > c.s.rpmHi - 280);
-    const ps = $('psi' + k);
-    if (c.s.turbo) { const v = (c.boost || 0) * 14.504; ps.textContent = `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(v > -1 && v < 10 ? 1 : 0)} psi`; ps.classList.toggle('on', v > 2); } else ps.textContent = '';
-    $('score' + k).textContent = Math.round(sc.total).toLocaleString('pt-BR') + ' pts';
-    $('lap' + k).textContent = state.laps ? `Volta ${Math.min(c.lap + 1, state.laps)}/${state.laps}` : state.T.city ? state.T.district(c.x, c.y, c.z || 0) + (state.knocked ? ` · cones ${state.knocked}` : '') : state.T.arena ? `Cones ${state.knocked}` : `Volta ${c.lap + 1}` + (c.best != null ? ` · melhor ${fmt(c.best)}` : '');
-    const box = $('combo' + k);
-    box.classList.toggle('on', sc.combo > 0);
-    if (sc.combo > 0) { $('comboPts' + k).textContent = Math.round(sc.combo).toLocaleString('pt-BR'); $('comboMul' + k).textContent = 'x' + sc.mult; $('comboAng' + k).textContent = `${Math.round(sc.angle)}°`; }
-    if (sc.last && performance.now() - sc.last.t < 1600) { $('bank' + k).textContent = sc.last.lost ? `perdeu ${sc.last.lost.toLocaleString('pt-BR')}` : `+${sc.last.pts.toLocaleString('pt-BR')}`; $('bank' + k).className = 'bank show' + (sc.last.lost ? ' lost' : ''); }
-    else $('bank' + k).className = 'bank';
+    const v = hud.v.set(c.x, c.z || 0, c.y).project(world.camera), r = P.rect, px = (v.x + 1) / 2 * innerWidth, py = (1 - v.y) / 2 * innerHeight;
+    tog(P.cv, 'dim', px > r.left - 30 && px < r.right + 30 && py > r.top - 40 && py < r.bottom + 10);
+    tx('spd' + k, Math.round(c.speed * 3.6));
+    const ge = tx('gear' + k, c.gear === -1 ? 'R' : c.speed < 0.3 && !c.thr && !c.manual ? 'N' : c.gear), rb = el('rpm' + k);
+    tog(ge, 'man', c.manual); tog(ge, 'deny', c.deny > 0);
+    sty(rb, 'width', `${Math.round(clamp((c.rpm - 900) / (c.s.rpmHi - 800), 0, 1) * 200) / 2}%`);
+    tog(rb, 'red', c.rpm > c.s.rpmHi - 600); tog(rb, 'shift', c.gear > 0 && c.rpm > c.s.rpmHi - 280);
+    if (c.s.turbo) { const v = (c.boost || 0) * 14.504; tog(tx('psi' + k, `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(v > -1 && v < 10 ? 1 : 0)} psi`), 'on', v > 2); } else tx('psi' + k, '');
+    tx('score' + k, Math.round(sc.total).toLocaleString('pt-BR') + ' pts');
+    if (hud.n % 6 === 0 || !el('lap' + k)._t)   // (o bairro é procurado 10 vezes por segundo)
+      tx('lap' + k, state.laps ? `Volta ${Math.min(c.lap + 1, state.laps)}/${state.laps}` : state.T.city ? state.T.district(c.x, c.y, c.z || 0) + (state.knocked ? ` · cones ${state.knocked}` : '') : state.T.arena ? `Cones ${state.knocked}` : `Volta ${c.lap + 1}` + (c.best != null ? ` · melhor ${fmt(c.best)}` : ''));
+    tog(el('combo' + k), 'on', sc.combo > 0);
+    if (sc.combo > 0) { tx('comboPts' + k, Math.round(sc.combo).toLocaleString('pt-BR')); tx('comboMul' + k, 'x' + sc.mult); tx('comboAng' + k, `${Math.round(sc.angle)}°`); }
+    if (sc.last && performance.now() - sc.last.t < 1600) { tx('bank' + k, sc.last.lost ? `perdeu ${sc.last.lost.toLocaleString('pt-BR')}` : `+${sc.last.pts.toLocaleString('pt-BR')}`); cls('bank' + k, 'bank show' + (sc.last.lost ? ' lost' : '')); }
+    else cls('bank' + k, 'bank');
     const now = performance.now(), on = c.hudOn || (c.hudOn = [0, 0, 0]);
     [c.tcAct, c.espAct, c.absAct || c.lockF || c.lockR].forEach((a, q) => { if (a) on[q] = now; });
-    $('lamps' + k).querySelectorAll('b').forEach((b, q) => b.classList.toggle('on', now - on[q] < 260));
-    $('lamps' + k).querySelectorAll('b')[2].classList.toggle('lock', !!(c.lockF || c.lockR));
-    $('aid' + k).textContent = c.aid.name.toUpperCase();
+    const lb = EL['lb' + k] || (EL['lb' + k] = [...$('lamps' + k).querySelectorAll('b')]);
+    lb.forEach((b, q) => tog(b, 'on', now - on[q] < 260));
+    tog(lb[2], 'lock', c.lockF || c.lockR);
+    tx('aid' + k, c.aid.name.toUpperCase());
     // freio superaquecido (fadiga): avisa uma vez e de novo só depois de esfriar
     const bHot = c.bT && Math.max(c.bT[0], c.bT[1]) > (c.s.bFade || 600) - 30;
     if (bHot && !c.bWarn && !state.two) { c.bWarn = true; msg('FREIOS SUPERAQUECIDOS · PERDENDO FORÇA', 1.6); } else if (c.bT && Math.max(c.bT[0], c.bT[1]) < (c.s.bFade || 600) - 150) c.bWarn = false;
-    $('tyre' + k).querySelectorAll('i').forEach((el, q) => {
-      const w = c.tires[q], hue = w.tc < 85 ? 210 - 90 * clamp((w.tc - 28) / 57, 0, 1) : 120 - 120 * clamp((w.tc - 108) / 52, 0, 1), left = c.wearOn ? 100 - w.wear * 100 : 100;
-      el.style.background = `linear-gradient(to top, hsl(${hue} 80% 52%) ${left}%, #2a231b ${left}%)`;
-      el.classList.toggle('smk', tireSmoke(w) > 0.25);
+    const ti = EL['ti' + k] || (EL['ti' + k] = [...$('tyre' + k).querySelectorAll('i')]);
+    ti.forEach((e, q) => {
+      const w = c.tires[q], hue = Math.round(w.tc < 85 ? 210 - 90 * clamp((w.tc - 28) / 57, 0, 1) : 120 - 120 * clamp((w.tc - 108) / 52, 0, 1)), left = c.wearOn ? Math.round(1000 - w.wear * 1000) / 10 : 100;
+      sty(e, 'background', `linear-gradient(to top, hsl(${hue} 80% 52%) ${left}%, #2a231b ${left}%)`);
+      tog(e, 'smk', tireSmoke(w) > 0.25);
     });
-    $('tyreT' + k).textContent = `${Math.round(Math.max(...c.tires.map(w => w.tc)))}°` + (c.wearOn ? ` ${Math.round(100 - Math.max(...c.tires.map(w => w.wear)) * 100)}%` : '');
+    tx('tyreT' + k, `${Math.round(Math.max(...c.tires.map(w => w.tc)))}°` + (c.wearOn ? ` ${Math.round(100 - Math.max(...c.tires.map(w => w.wear)) * 100)}%` : ''));
   });
   drawMinimap();
 }
@@ -1046,7 +1053,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.1.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.2.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1071,6 +1078,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v4.1');
+  console.info('PILOTAR v4.2');
   requestAnimationFrame(frame);
 })();
