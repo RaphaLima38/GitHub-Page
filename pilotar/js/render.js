@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=4.0';
-import { buildCity4 } from './cidade3d.js?v=4.0';
-import { buildHighway } from './estrada3d.js?v=4.0';
-import { ExhaustFx } from './flames.js?v=4.0';
-import * as G from './gfx.js?v=4.0';
+import { rng } from './tracks.js?v=4.1';
+import { buildCity4 } from './cidade3d.js?v=4.1';
+import { buildHighway } from './estrada3d.js?v=4.1';
+import { ExhaustFx } from './flames.js?v=4.1';
+import * as G from './gfx.js?v=4.1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z), V2 = new THREE.Vector2();
@@ -520,7 +520,13 @@ export class World {
     if (this.cityFx) this.cityFx.update(dt);
     if (this.rain) this.rain.update(dt, cm.x, cm.y, cm.h);
     // recorte: viaduto/prédio entre a câmera e o carro (os dois do duelo)
-    const U = this.cutU.uCut.value; for (let k = 0; k < 2; k++) { const c = cars[k]; if (c && !c.remote) U[k].set(c.x, (c.z || 0) + 0.4, c.y, 5.5); else U[k].w = 0; }
+    // embaixo do viaduto o buraco abre mais (a pista de cima fica translúcida em volta do carro)
+    const U = this.cutU.uCut.value, Tg = this.T && this.T.ground; this.cutR = this.cutR || [5.5, 5.5];
+    for (let k = 0; k < 2; k++) {
+      const c = cars[k]; if (!c || c.remote) { U[k].w = 0; continue; }
+      const z = c.z || 0, under = Tg && (Tg(c.x, c.y, z + 30) > z + 3 || Tg(c.x + (c.vx || 0) * 0.5, c.y + (c.vy || 0) * 0.5 + 1.5, z + 30) > z + 3), tg = under ? 10 : 5.5;
+      this.cutR[k] += (tg - this.cutR[k]) * Math.min(1, dt * 5); U[k].set(c.x, z + 0.4, c.y, this.cutR[k]);
+    }
     // postes: os mais próximos viram luz de verdade (a sombra só é refeita quando passa carro por perto)
     if (this.lampSys) this.lampSys.update(dt, cm.x, cm.y, this.cityFx && this.cityFx.cars ? cars.concat(this.cityFx.cars) : cars);
   }

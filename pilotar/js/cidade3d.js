@@ -3,8 +3,8 @@
 // objetos repetidos (postes, árvores, semáforos, carros parados) viram instâncias. As texturas são desenhadas aqui.
 // Mundo: x para a direita, y para baixo (planta); altura z. No three.js: (x, z, y).
 import * as THREE from 'three';
-import { lowCar, lowCarLights } from './carro3d.js?v=4.0';
-import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.0';
+import { lowCar, lowCarLights } from './carro3d.js?v=4.1';
+import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.1';
 
 const TILE = 200, NX = Math.ceil(CW / TILE), NY = Math.ceil(CH / TILE);
 const rngf = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -162,7 +162,7 @@ function materials(W, X) {
   M.asph = std({ map: X.asph, normalMap: X.asphN || null, roughness: wet ? 0.3 : 0.88, metalness: wet ? 0.08 : 0, color: wet ? 0x8a8f96 : 0xffffff, vertexColors: true });
   M.cobble = std({ map: X.cobble, normalMap: X.cobbleN || null, roughness: wet ? 0.35 : 0.8, color: wet ? 0x9a9a9a : 0xffffff });
   M.patio = std({ map: X.patio, roughness: wet ? 0.3 : 0.9, color: wet ? 0x8a8f96 : 0xffffff });
-  M.deck = std({ map: X.conc, roughness: wet ? 0.35 : 0.85, color: wet ? 0x8e9298 : 0xc4c5c2 });   // pista do viaduto (luz dos postes de lá)
+  M.deck = std({ map: X.conc, roughness: wet ? 0.35 : 0.85, color: wet ? 0x8e9298 : 0xc4c5c2 }, { cut: true });   // pista do viaduto (fica translúcida sobre o carro que passa embaixo) (luz dos postes de lá)
   M.walk = std({ map: X.walk, normalMap: X.walkN || null, roughness: wet ? 0.4 : 0.92, color: wet ? 0xa0a0a0 : 0xffffff });
   M.wave = std({ map: X.wave, roughness: wet ? 0.4 : 0.9, color: wet ? 0xa0a0a0 : 0xffffff });
   M.curb = std({ map: X.walk, roughness: 0.85, color: 0xd6d2ca });
@@ -188,7 +188,7 @@ function materials(W, X) {
   M.tile = std({ map: X.tile, normalMap: X.tileN || null, roughness: 0.75, vertexColors: true }, { cut: true });
   M.plain = std({ vertexColors: true, roughness: 0.8 }, { cut: true });   // muros, caixas d'água, detalhes pintados
   for (const t of [X.glassLit, X.conc2Lit, X.brickLit, X.resiLit, X.shopLit, X.houseLit, X.sobLit]) t.colorSpace = THREE.SRGBColorSpace;
-  M.paintD = M.paint.clone();   // faixas do viaduto (outro mapa de luz)
+  M.paintD = M.paint.clone(); M.paintD.userData.cut = true;   // faixas do viaduto (outro mapa de luz; recortadas junto da pista)
   M.lens = new THREE.MeshBasicMaterial({ color: 0xffffff });
   M.lampHead = std({ color: 0x2a2a2a, emissive: night ? th.lamps : 0x000000, emissiveIntensity: night ? 2.4 : 0, roughness: 0.5 });
   M.pare = std({ map: X.pare, roughness: 0.5, side: THREE.DoubleSide });
