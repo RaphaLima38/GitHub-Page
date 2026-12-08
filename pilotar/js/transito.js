@@ -5,8 +5,8 @@
 // contrária está livre, buzina para quem atrapalha e liga o pisca-alerta depois de bater.
 // Perto dos jogadores o carro vira carro de verdade (física dos carros da garagem, ver ia.js); longe, anda na faixa.
 // Escolhas por sorteio fixo (o mesmo nos dois aparelhos no online).
-import { clamp, wrap, K, persona, idm, curveSpeed, pedals, steerTo, physCar } from './ia.js?v=4.7';
-import { FROTA, pickModel } from './frota.js?v=4.7';
+import { clamp, wrap, K, persona, idm, curveSpeed, pedals, steerTo, physCar } from './ia.js?v=4.8';
+import { FROTA, pickModel, UNO, UNOESC } from './frota.js?v=4.8';
 const hash = (a, b) => { let h = Math.imul(a + 0x9e3779b9 | 0, 374761393) ^ Math.imul(b + 1 | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const DENS = { expressa: 1 / 55, anel: 1 / 60, av: 1 / 60, orla: 1 / 70, beira: 1 / 80, rampa: 1 / 90, rua: 1 / 110, ind: 1 / 120, resid: 1 / 170, vila: 1 / 190, serra: 1 / 220, parque: 1 / 400 };
 const NEAR = 110, FAR = 150;                       // vira carro de verdade a menos de NEAR m de um jogador; volta a mais de FAR
@@ -100,6 +100,12 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
   const pickLane = r => { let x = r * Wsum; for (let i = 0; i < lanes.length; i++) { x -= W[i]; if (x <= 0) return lanes[i]; } return lanes[lanes.length - 1]; };
   const free = (l, u, back = 10, ahead = 12) => l.cars.every(b => b.u < u - back || b.u > u + ahead);
   const cars = [];
+  // o Uno com escada: um Uno comum de vez em quando (no máximo 2 na cidade). Quando encontra um jogador, acelera tudo
+  // (direção perfeita, 1ª marcha até 200 km/h), não respeita sinal nem PARE e some do mapa
+  let nEsc = 0;
+  const escPaint = (fm, r) => { const P = FROTA[UNOESC].paints, k = Math.floor(Math.pow(r, 1.6) * P.length); fm.m = UNOESC; fm.k = k; fm.hex = P[k][1]; };
+  const jetOf = a => { const j = a.jx || (a.jx = { jet: 1, s: { jet: 1, a: 1.2, b: 1.16 } }); j.x = a.x; j.y = a.y; j.z = a.z || 0; j.h = a.h; j.speed = a.v; j.vx = a.v * Math.cos(a.h); j.vy = a.v * Math.sin(a.h); return j; };   // Uno com escada fugindo: foguete e barreira do som (sonico.js)
+const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 13, B: 11, alat: 19, pat: 0.2, sigT: 0.25 };
   const choose = a => { const O = outsOf(a.lane); a.xl = null; a.xu = Infinity; if (!O.length) { a.nx = -1; return; } let tw = 0; for (const c of O) tw += c.w; let x = hash(a.id, a.k++) * tw, i = 0; for (; i < O.length - 1; i++) { x -= O[i].w; if (x <= 0) break; } a.nx = i; a.ok = false; a.w = 0;
     const ex = a.lane.exits; if (ex) for (const x2 of ex) if (x2.u > a.u + 20 && hash(a.id, a.k++) < 0.4) { a.xu = x2.u; a.xl = x2.lane; break; } };
   const place = (a, l, u) => { if (a.lane) { const c = a.lane.cars, i = c.indexOf(a); if (i >= 0) c.splice(i, 1); } a.lane = l; a.u = u; a.tp = null; l.cars.push(a); choose(a); };
@@ -107,8 +113,10 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
     const l = pickLane(hash(7, tries * 2)), u = l.u0 + hash(9, tries * 2 + 1) * (l.u1 - l.u0); if (!free(l, u, 12, 12) || l.u1 - l.u0 < 8) continue;
     { const p = at(l, u, {}); if (avoid.some(q => Math.hypot(q[0] - p.x, q[1] - p.y) < 30)) continue; }
     const fm = pickModel(hash(id, 5), hash(id, 6)), P = persona(hash(id, 3), hash(id, 4));
+    if (fm.m === UNO && nEsc < 2 && hash(id, 17) < 0.06) { escPaint(fm, hash(id, 18)); nEsc++; }
     const a = { id, lane: null, u: 0, v: 0, ak: 0, acmd: 0, m: fm.m, pk: fm.k, col: fm.hex, P, len: FROTA[fm.m].L, snd: FROTA[fm.m].snd, stun: 0, dl: 0, dlv: 0, bl: 0, blv: 0, byp: null, lc: null, k: 0, nx: 0, ok: false, w: 0, lcT: hash(id, 11) * 4, still: 0, rn: null, tp: null, xl: null, xu: Infinity,
       x: 0, y: 0, z: 0, h: 0, co: 1, si: 0, pt: 0, rl: 0, st: 0, ws: 0, brk: 0, sig: 0, haz: 0, rev: 0, hz: 0, near: false, c: null, ix: 0, blkT: 0, hornCD: 0, hornQ: 0, shock: 0, rec: 0, stk: 0, off: 0, herr: 0, lost: false, why: '' };
+    a.esc = fm.m === UNOESC ? 1 : 0;
     place(a, l, u); a.v = l.v * P.drv * 0.7; cars.push(a); id++;
   }
   // deslocamento lateral suave (curva em S): vai a `to` com velocidade lateral máx. vm e aceleração lateral al
@@ -180,12 +188,13 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
   }
   function plan(a, players, dt) {
     const l = a.lane, P = a.P, O = outsOf(l), nx = a.nx >= 0 ? O[a.nx] : null, rem = l.u1 - a.u, onT = !!(a.tp && a.u < l.u0), v = Math.max(0, a.v);
-    let vt = l.v * P.drv;
-    if (onT) vt = Math.min(vt, a.tp.vmax * (0.85 + 0.25 * P.agg));
+    const fug = a.esc === 2, kc = fug ? 2.3 : 1;   // fugindo: curva com a aderência do Uno com escada
+    let vt = fug ? 92 : l.v * P.drv;
+    if (onT) vt = Math.min(vt, a.tp.vmax * (0.85 + 0.25 * P.agg) * kc);
     if (a.c) {   // carro de verdade: freia antes da curva que vê à frente (também as da própria rua)
       const hs = [], ds = []; for (let s = 0; s <= 48; s += 6) { hs.push(routeAt(a, s, 0, Q2).h); ds.push(s); } vt = Math.min(vt, curveSpeed(hs, ds, v, P));
     }
-    if (nx && !nx.merge && rem < 110) vt = Math.min(vt, Math.sqrt(turnOf(l, nx.lane).vmax ** 2 + 2 * P.B * 0.9 * Math.max(0, rem)));
+    if (nx && !nx.merge && rem < 110) vt = Math.min(vt, Math.sqrt((turnOf(l, nx.lane).vmax * kc) ** 2 + 2 * P.B * 0.9 * Math.max(0, rem)));
     let acc = idm(v, vt, 1e9, 0, P), why = '', ob = null, obG = 1e9, stopL = false;
     const con = (g, lv, w, o) => { const q = idm(v, vt, g, lv, P); if (q < acc) { acc = q; why = w; ob = o; obG = g; } };
     // o da frente na mesma faixa (pulando quem está na outra metade da pista), ou o primeiro da próxima
@@ -206,7 +215,7 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
     // fim da faixa: semáforo, PARE, rotatória, sem saída, esperar quem vem de frente para virar à esquerda
     const N = l.to, line = () => { stopL = true; con(rem + P.s0 - 1.6, 0, 'line', null); };
     if (!nx && !l.merge) line();
-    else if (N.id >= 0 && l.rec && !onT && rem < 120) {
+    else if (N.id >= 0 && l.rec && !onT && rem < 120 && !fug) {
       let stop = false;
       if (N.ctrl === 'sinal') {
         const s = lightOf(N, l.rec.grp, R.clock);
@@ -226,7 +235,7 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
     }
     // dois indo para a mesma faixa por caminhos diferentes (ex.: um vira à direita e o da frente vira à esquerda):
     // passa primeiro quem chega antes; o outro espera (com memória, para não ficar trocando de ideia)
-    if (nx && !nx.merge && !onT && rem < 40 && N.id >= 0) {
+    if (nx && !nx.merge && !onT && rem < 40 && N.id >= 0 && !fug) {
       const n2 = nx.lane, da = rem + turnOf(l, n2).L, ta = da / Math.max(v, 2); let yb = null;
       for (const m of insOf(N)) {
         if (m === l) continue; const Om = outsOf(m);
@@ -377,7 +386,12 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
   }
   function step(dt, players) {
     R.clock += dt; T.clock = R.clock; R.horns.length = 0;
+    R.jets = cars.filter(a => a.esc === 2).map(jetOf);
     for (const a of cars) { let d = 1e9; for (const p of players) d = Math.min(d, Math.abs(p.x - a.x) + Math.abs(p.y - a.y)); a.pd = d; a.near = d < 300; }
+    if (!R.client) for (const a of cars) {
+      if (a.esc === 1 && a.pd < 34 && a.stun <= 0 && players.some(p => Math.abs((p.z || 0) - a.z) < 3)) { a.esc = 2; a.P = DEMON; a.lc = null; a.byp = null; a.hornCD = 0; horn(a, 0.18); a.hornQ = 0.35; }
+      else if (a.esc === 2 && a.pd > 330) { a.esc = 0; a.m = UNO; a.snd = FROTA[UNO].snd; a.len = FROTA[UNO].L; a.P = persona(hash(a.id, 3), hash(a.id, 4)); nEsc--; respawn(a, players); }
+    }
     if ((R.mgT -= dt) <= 0) { R.mgT = 0.2; manage(players); }
     for (const l of lanes) { const C = l.cars; if (C.length > 1) C.sort((p, q) => p.u - q.u); for (let i = 0; i < C.length; i++) C[i].ix = i; }
     // fora do lugar na faixa (batido, contornando, no meio da troca de faixa, na alça colada na Expressa): os outros o
@@ -459,6 +473,8 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
       if (!free(l, u, 14, 14)) continue;
       if (a.rn && a.rn.res === a.id) a.rn.res = null; a.rn = null;
       if (a.c) { a.c = null; const i = R.phys.indexOf(a); if (i >= 0) R.phys.splice(i, 1); }
+      if (a.esc === 2) { a.esc = 0; a.m = UNO; a.snd = FROTA[UNO].snd; a.len = FROTA[UNO].L; a.P = persona(hash(a.id, 3), hash(a.id, 4)); nEsc--; }
+      else if (a.m === UNO && nEsc < 2 && hash(a.id * 13 + (a.rsp || 0), 19) < 0.05) { const fm = {}; escPaint(fm, hash(a.id, a.rsp || 0)); a.m = UNOESC; a.col = fm.hex; a.pk = fm.k; a.snd = FROTA[UNOESC].snd; a.len = FROTA[UNOESC].L; a.esc = 1; nEsc++; }
       place(a, l, u); a.rsp = (a.rsp || 0) + 1; a.v = l.v * a.P.drv * 0.8; a.ak = 0; a.stun = 0; a.dl = a.dlv = a.bl = a.blv = 0; a.byp = a.lc = null; a.hz = a.shock = 0; a.lost = false; a.rec = 0;
       a.still = 0; a.pd = d; a.near = d < 300; a.z = p.z; pose(a, 0); return;
     }

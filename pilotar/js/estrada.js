@@ -1,8 +1,12 @@
 // Estrada: rodovia reta sem fim, 3 faixas por sentido com canteiro de concreto no meio.
 // O eixo da pista é y = 0 e ela corre ao longo de x. Quem vai para +x anda no lado y > 0 (mão direita).
-import { GRIP } from './cidade.js?v=4.7';
-import { idm, persona } from './ia.js?v=4.7';
-import { FROTA, pickModel } from './frota.js?v=4.7';
+import { GRIP } from './cidade.js?v=4.8';
+import { idm, persona } from './ia.js?v=4.8';
+import { FROTA, pickModel, UNO, UNOESC } from './frota.js?v=4.8';
+// o Uno com escada (ver transito.js): encontra um jogador, acelera tudo e some
+const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 200, B: 11, alat: 19, pat: 0.2, sigT: 0.25 };   // (na estrada ele passa de Mach 1,9 e some)
+const jetOf = a => { const j = a.jx || (a.jx = { jet: 1, s: { jet: 1, a: 1.2, b: 1.16 } }); j.x = a.x; j.y = a.y; j.z = a.z || 0; j.h = a.h; j.speed = a.v; j.vx = a.v * Math.cos(a.h); j.vy = a.v * Math.sin(a.h); return j; };   // Uno com escada fugindo: foguete e barreira do som (sonico.js)
+
 
 export const HW = { med: 0.4, lane: 3.6, in: 1, out: 11.8, edge: 14.3, rail: 14.5 };
 export const LANE_Y = [2.8, 6.4, 10];               // centro das faixas (da esquerda/rápida para a direita/lenta)
@@ -20,7 +24,8 @@ export function buildHighway(opts = {}) {
       if (dir > 0 && Math.abs(x) < 70) x += 140;                  // longe de onde o jogador nasce
       const v0 = v * (0.9 + r() * 0.2);
       const fm = pickModel(r(), r()), P = persona(r(), r());
-      L.cars.push({ x, y: L.y, z: 0, d: x * dir, v: v0, v0, h: dir > 0 ? 0 : Math.PI, co: dir, si: 0, stun: 0, m: fm.m, col: fm.hex, P, len: FROTA[fm.m].L, k, dir,
+      if (fm.m === UNO && r() < 0.35 && !lanes.some(L2 => L2.cars.some(c => c.m === UNOESC)) && !L.cars.some(c => c.m === UNOESC)) { const Pe = FROTA[UNOESC].paints; fm.m = UNOESC; fm.hex = Pe[Math.floor(r() * Pe.length)][1]; }
+      L.cars.push({ P0: P, vb: v0, x, y: L.y, z: 0, d: x * dir, v: v0, v0, h: dir > 0 ? 0 : Math.PI, co: dir, si: 0, stun: 0, m: fm.m, col: fm.hex, P, len: FROTA[fm.m].L, k, dir,
         r: 0, rv: 0, lc: null, lcT: r() * 4, sig: 0, brk: 0, ws: 0, st: 0, pt: 0, rl: 0, ak: 0, blkT: 0, hornCD: 0 });
     }
     L.k = k; lanes.push(L);
@@ -57,6 +62,7 @@ export function buildHighway(opts = {}) {
 function hwyStep(T, dt, players, r) {
   if (!T.lanes.length) return;
   T.horns.length = 0;
+  const jets = T.jets = [];
   let lo = 1e18, hi = -1e18;
   for (const p of players) { lo = Math.min(lo, p.x); hi = Math.max(hi, p.x); }
   lo -= 500; hi += 900;
@@ -68,8 +74,9 @@ function hwyStep(T, dt, players, r) {
     return [g, lv];
   };
   for (const L of T.lanes) for (const a of L.cars) {
+    if (a.m === UNOESC && !a.esc && !T.client && players.some(p => Math.hypot(p.x - a.x, p.y - a.y) < 26)) { a.esc = 2; a.P = DEMON; a.v0 = 650; a.lcT = 0; a.hornCD = 0; T.horns.push({ x: a.x, y: a.y, id: a.d, m: a.m, d: 0.18 }); }
     const P = a.P, vt = a.v0 * (0.92 + 0.12 * P.agg);
-    let [g, lv] = lead(a, 160, a.y), acc = idm(a.v, vt, g, lv, P), why = g < 160 ? 'car' : '';
+    let [g, lv] = a.esc ? [1e9, 0] : lead(a, 160, a.y), acc = idm(a.v, vt, g, lv, P), why = g < 160 ? 'car' : '';
     for (const p of players) {
       const dx = p.x - a.x, dy = p.y - a.y; if (dx * dx + dy * dy > 6400) continue;
       const lx = dx * a.dir, ly = dy * a.dir;
@@ -88,7 +95,7 @@ function hwyStep(T, dt, players, r) {
         const old = L; old.cars.splice(old.cars.indexOf(a), 1); t.L.cars.push(a); a.r += (old.y - t.L.y) * a.dir; a.lc = null; a.lane = t.L;
       }
     } else if (!T.client && (a.lcT -= dt) <= 0 && Math.abs(a.r) < 0.2) {   // (no online o anfitrião decide)
-      a.lcT = 1.2 + r() * 2;
+      a.lcT = a.esc ? 0.3 : 1.2 + r() * 2;
       const cur = acc, opts = [];
       for (const dk of [-1, 1]) {
         const L2 = laneOf[L.dir + ':' + (L.k + dk)]; if (!L2) continue;
@@ -113,10 +120,13 @@ function hwyStep(T, dt, players, r) {
         const back = a.x < lo;
         let x = back ? hi - r() * 180 : lo + r() * 120;
         for (let t = 0; t < 8 && L.cars.some(b => b !== a && Math.abs(b.x - x) < 35); t++) x += back ? -40 : 40;
+        if (a.esc) { a.esc = 0; a.m = UNO; a.len = FROTA[UNO].L; a.P = a.P0 || a.P; a.v0 = a.vb || 27; }   // o da escada sumiu: quem volta é um Uno comum
+        else if (a.m === UNO && !T.client && r() < 0.04 && !T.lanes.some(L2 => L2.cars.some(c => c.m === UNOESC))) { a.m = UNOESC; a.len = FROTA[UNOESC].L; }   // e de vez em quando outro aparece
         a.x = x; a.d = x * L.dir; a.v = a.v0; a.stun = 0; a.r = a.rv = 0; a.lc = null;
       }
     }
     L.cars.sort((a, b) => a.d - b.d);
+    for (const a of L.cars) if (a.esc) jets.push(jetOf(a));
   }
 }
 // retrovisor: na faixa nova, quem vem atrás não precisa frear forte e cabe na frente; nenhum jogador do lado

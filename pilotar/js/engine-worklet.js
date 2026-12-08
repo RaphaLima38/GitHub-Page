@@ -598,6 +598,15 @@ class EngineProcessor extends AudioWorkletProcessor {
       rasp: { f: [2200, 0.9], hp: 1200, att: 0.08, rel: 0.003, g: 0.7, base: 0.3, rpm: [2500, 8000] },
       peq: [[1300, 1.4, 6, 'pk'], [3000, 1.6, 5, 'pk']],
       shift: { dur: 0.22, depth: 0.9, manual: true, pop: false }, afterfire: 0.012, popScale: 0.35, gain: 0.91 }),
+    // Uno Mille Fire 1.0 8V: quatro cilindros pequeno de coletor de ferro 4-2-1 e um abafador só. Zumbido nasal e meio
+    // rouco ("nhééém") que sobe fino, com o chiado da caixa do filtro de ar no pé embaixo e o tec-tec do comando
+    trf_uno: P({ cyl: 4, bank: [0, 1, 0, 1], primary: [0.42, 0.44, 0.43, 0.45], primLp: [3000, 120],
+      banks: [[0.45, -0.3, 2600], [0.47, -0.3, 2600]], bankD: 0.0004, main: [2.4, 450, -0.3, 2200], chamber: [0.3, 450, 0.4, 1600],
+      tail: [0.22, 400, -0.4, 2800], muff: [600, 1300, 0.1], box: [[560, 1.3], [1500, 2.0]], inLp: 3400, inGain: 1.2, inRpm: [2500, 6500],
+      limit: 6500, idle: [850, 2000], lumpyIdle: 0.125, cov: 0.1, imb: { amp: [1, 0.93, 1.05, 0.96], deg: [0, 2, -1, 1] }, outLp: 5510,
+      prBase: 9, prTime: 0.00028, turb: 0.426, rad: 2.0, mech: [0.6, 0.45], valveF: 5200, blockF: 1300,
+      rasp: { f: [1600, 0.7], hp: 400, att: 0.05, rel: 0.003, g: 0.555, base: 0.5, rpm: [1500, 6500] },
+      peq: [[160, 0.8, 2, 'pk'], [420, 1.0, -5, 'pk'], [880, 1.3, 5, 'pk'], [1300, 1.5, 4, 'pk'], [4200, 0.7, -4, 'hs'], [1200, 0.7, 5.6, 'hs']], gain: 0.571 }),
   });
   // Ajuste fino contra gravações reais (Freesound: V8 de picape, seis em linha, diesel, V6, 4 cilindros e rotativo):
   // em cada motor, só 5 botões foram mexidos para chegar perto do som de verdade sem perder o timbre próprio:
@@ -608,6 +617,13 @@ class EngineProcessor extends AudioWorkletProcessor {
     PROFILES['trf_' + k] = { ...b, peq: [...(b.peq || []), [1200, 0.7, hs, 'hs']], cov: (b.cov ?? 0.05) * cv, lumpyIdle: b.lumpyIdle * cv, turb: b.turb * tb, outLp: lp,
       rasp: b.rasp ? { ...b.rasp, g: b.rasp.g * flow + 0.001 } : { f: [1500, 0.6], hp: 300, att: 0.05, rel: 0.003, g: flow, base: 0.5, rpm: [0, 1] } };
   }
+  // Uno de jogador (mais perto da câmera: +4 dB) e o Uno com escada: escape furado (mais alto e rasgado), estalos ao
+  // tirar o pé e um assobio que ninguém sabe de onde vem (o segredo da aceleração dele)
+  const U = PROFILES.trf_uno;
+  PROFILES.uno = { ...U, gain: +(U.gain * 1.6).toFixed(3) };
+  PROFILES.uno_esc = { ...U, gain: +(U.gain * 1.6).toFixed(3), rasp: { ...U.rasp, g: U.rasp.g * 1.9, base: 0.7 }, muff: [900, 2100, 0.16], bypMix: 0.75,
+    afterfire: 0.02, popScale: 0.7, whine: { ord: 4.3, g: 0.022 }, cov: U.cov * 1.3, lumpyIdle: U.lumpyIdle * 1.6 };
+  PROFILES.trf_unoesc = { ...PROFILES.uno_esc, gain: +(U.gain * 1.0).toFixed(3) };
 }
 registerProcessor('boxer-six', EngineProcessor);
 

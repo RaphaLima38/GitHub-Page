@@ -2,7 +2,7 @@
 // CC BY 4.0, separado em carros, com o tamanho de verdade, texturas num atlas e a pintura recolorível).
 // Cada um tem física própria (motor, câmbio, suspensão, pneus), som, tipo de farol e cores. O trânsito inteiro é
 // desenhado em poucas chamadas à placa de vídeo (um "lote" para as carrocerias, um para as rodas e um para as lentes).
-import { withCompound } from './physics.js?v=4.7';
+import { withCompound } from './physics.js?v=4.8';
 
 // ---------------------------------------------------------------- ficha de cada carro
 // tq: torque máximo (N·m) e giro; cv: potência e giro; hi: corte. Curva de 4 cilindros aspirado.
@@ -47,9 +47,22 @@ export const FROTA = [
   { id: 'perua', L: 4.93, name: 'Perua 1.8', tag: 'Cabe a mudança', m: 1330, fw: 0.53, h: 0.55, tq: [157, 3200], cv: [105, 5400], hi: 6200, idle: 750,
     box: { type: 'mt', r: [3.71, 2.16, 1.37, 1.0, 0.83], fd: 3.91, rev: 3.68, t: 0.45 }, drive: 'rwd', cda: 0.7, susp: [1.4, 0.4, 3.7, 2.5], hl: 'halogen', snd: 'trf_perua',
     paints: [AZULC, BEGE, PRATA, VINHO, BRANCO, VERDE, CHAMP, MARINHO, OLIVA, CLARO, AREIA], sheet: ['1.8 8V, 4 cilindros', 'manual de 5 marchas'] },
+  // Fiat Uno Mille Fire 1.0 8V (modelo "PSX Fiat Uno 5-door" de Elite engineer, CC BY 4.0): 65 cv, 9,1 kgfm, 820 kg
+  { id: 'uno', L: 3.69, name: 'Uno Mille', tag: 'O popular mais valente do Brasil', m: 820, fw: 0.62, h: 0.52, tq: [93, 2500], cv: [66, 6000], hi: 6500, idle: 850,
+    box: { type: 'mt', r: [3.909, 2.158, 1.48, 1.121, 0.902], fd: 4.4, rev: 3.818, t: 0.45 }, drive: 'fwd', cda: 0.63, susp: [1.4, 0.38, 4.4, 2.9], hl: 'halogen', snd: 'trf_uno', exX: 0.48,
+    paints: [BRANCO, VERM, PRATA, PRETO, AZUL, VERDE, BEGE, VINHO, CINZA, AZULC, AMAR, GRAF], sheet: ['1.0 8V Fire, 4 cilindros', 'manual de 5 marchas'], hide: true },
+  // o Uno com escada no teto: sinistramente quebrado. Direção perfeita, aceleração demoníaca, 1ª marcha até 200 km/h
+  { id: 'unoesc', L: 4.05, name: 'Uno com escada', tag: 'Ninguém alcança', m: 820, fw: 0.55, h: 0.5, tq: [89, 2500], cv: [65, 6000], hi: 6500, idle: 850,
+    box: { type: 'mt', r: [3.455, 1.516, 0.665, 0.2917, 0.128], fd: 1, rev: 3.4, t: 0.04 }, drive: 'awd', cda: 0.08, susp: [2.2, 0.7, 1.2, 0.9], hl: 'halogen', snd: 'trf_unoesc', exX: 0.48,
+    paints: [BRANCO, PRATA, VERM, BEGE, CINZA], sheet: ['1.0 8V Fire, 4 cilindros (dizem)', 'manual de 5 marchas'], hide: true,
+    esp: { mu: 4, muRear: 1.2, bF: 11, bR: 11, c: 1.2, cR: 1.2, dfF: 0.65, dfR: 0.65, dfV: 150, dfSteer: 1, axCap: 20, dnRpm: 2000, jet: 110000, aBrk: 0.35, lsd: 0.6, brk: 8, bb: 0.6, bFade: 5000, bCap: 60000, steerMax: 0.6, steerRate: 9, steerBack: 12,
+      awd: [0.5, 0.5, 0, 0, 12, 0, 0], tCold: 1, tOpt: 30, tHot: 400, surfK: 0, wearK: 0, kPk: 0.1,
+      eng: { tq: [[0, 2600], [6500, 2600]], I: 0.05, fric: [6, 2], eff: 0.95, launch: 5200 }, drift: { muRear: 1.2, lsd: 0.6, steerMax: 0.6, bR: 11, cR: 1.2 } } },
 ];
 export const FIDX = Object.fromEntries(FROTA.map((f, i) => [f.id, i]));
+export const UNO = FIDX.uno, UNOESC = FIDX.unoesc;
 export const CREDIT = 'Carros do trânsito: "Generic passenger car pack" de Comrade1280 (CC BY 4.0), separado em carros e simplificado para a web.';
+export const CREDIT_UNO = 'Modelo 3D "PSX Fiat Uno 5-door" de Elite engineer (CC BY 4.0), com a escada, o rack e as cintas feitos para o jogo.';
 
 // física: base de pneu esportivo convertida para o pneu de cada um (de rua, quase todos)
 export function makeSpec(f, M) {
@@ -60,35 +73,36 @@ export function makeSpec(f, M) {
     box: f.box, R: r, drag: 0.6 * f.cda, roll: 3.4, dfF: 0, dfR: f.id === 'esportivo' ? 0.08 : 0, susp: f.susp,
     tw: M.track, ltdF: 0.5, ls: 0.12, lsd: f.id === 'esportivo' ? 0.4 : f.drive === 'awd' ? 0.25 : 0.05,
     brk: 1.0, bb: 0.72, bFade: 520, bCap: 3200,
-    ...(f.drive === 'awd' ? { awd: f.id === 'jipe' ? [0.5, 0.5, 0, 0, 12, 0, 0] : [0.1, 0.5, 2, 0.6, 10, 0.8, 0.15] } : {}),   // jipe: 4x4 fixo; SUV: integral sob demanda
+    ...(f.drive === 'awd' ? { awd: f.id === 'jipe' ? [0.5, 0.5, 0, 0, 12, 0, 0] : [0.1, 0.5, 2, 0.6, 10, 0.8, 0.15] } : {}),
+    ...(f.esp || {}),   // jipe: 4x4 fixo; SUV: integral sob demanda
     steerMax: 0.6, steerRate: 4.6, steerBack: 7,
     hl: M.size[2] / 2 - 0.04, hw: (M.size[0] - 0.22) / 2, hh: M.size[1],
     drive: f.drive, rpmHi: f.hi, idle: f.idle, wheelR: r, tire: 'esportivo', kPk: 0.11,
   };
-  return withCompound(base, base, f.tire || 'rua');
+  return f.esp ? base : withCompound(base, base, f.tire || 'rua');
 }
 // definição no formato dos carros da garagem (para o menu de administrador liberar)
 export function fleetDefs(meta) {
   return FROTA.map((f, i) => {
     const M = meta[i], spec = makeSpec(f, M), cv = f.cv[0], kg = f.m, a = spec.a, b = spec.b;
     return {
-      id: 'f_' + f.id, fid: f.id, fleet: true, name: f.name, brand: 'Trânsito', short: f.name.split(' ')[0], year: 2010, tag: f.tag,
+      id: 'f_' + f.id, fid: f.id, fleet: true, hide: !!f.hide, name: f.name, brand: 'Trânsito', short: f.name.split(' ')[0], year: 2010, tag: f.tag,
       model: null, sound: f.snd, spec, whine: 0.3,
       sheet: [['Motor', f.sheet[0]], ['Potência', `${cv} cv a ${f.cv[1].toLocaleString('pt-BR')} rpm`], ['Torque', `${f.tq[0]} N·m a ${f.tq[1].toLocaleString('pt-BR')} rpm`], ['Câmbio', f.sheet[1]], ['Tração', { fwd: 'dianteira', rwd: 'traseira', awd: 'integral' }[f.drive]], ['Farol', { led: 'LED', xenon: 'xenônio', halogen: 'halógeno' }[f.hl]], ['Peso', `${kg.toLocaleString('pt-BR')} kg`]],
       bars: { Potência: Math.min(1, cv / 300), Aderência: f.tire ? 0.6 : 0.4, Drift: f.drive === 'rwd' ? 0.6 : 0.2, Estabilidade: f.drive === 'awd' ? 0.8 : 0.6 },
       look: {
         paint: /^trf_pint$/, glass: () => false, brake: /^trf_lanterna$/, brakeSoft: true, head: /^trf_farol$/, headSoft: true,
         wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: null,
-        exhaust: [-0.45, 0.25, Math.max(0, -M.min[2] - b - 0.05)], lights: Math.max(0.3, M.max[2] - a - 0.15), hl: { type: f.hl },
+        exhaust: [f.exX ?? -0.45, 0.25, Math.max(0, -M.min[2] - b - 0.05)], lights: Math.max(0.3, M.max[2] - a - 0.15), hl: { type: f.hl },
       },
       paints: [['Original', M.cor], ...f.paints.filter(p => p[1] !== M.cor)].map(([n, c]) => [n, parseInt(c.slice(1), 16), c]),
-      credit: CREDIT,
+      credit: f.id.startsWith('uno') ? CREDIT_UNO : CREDIT,
     };
   });
 }
 
 // sorteio do modelo e da cor de um carro do trânsito (fixo pelo número dele)
-const W8 = [1.6, 0.6, 1.5, 0.8, 0.7, 0.8, 1.0, 0.35, 0.8, 0.8];   // os populares aparecem mais
+const W8 = [1.6, 0.6, 1.5, 0.8, 0.7, 0.8, 1.0, 0.35, 0.8, 0.8, 1.7, 0];   // os populares aparecem mais (o Uno com escada não é sorteado)
 const W8S = W8.reduce((a, b) => a + b, 0);
 export function pickModel(r1, r2) {
   let x = r1 * W8S, m = 0; for (; m < W8.length - 1; m++) { x -= W8[m]; if (x <= 0) break; }

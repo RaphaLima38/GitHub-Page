@@ -1,14 +1,14 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.7';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.7';
-import { World, LADDER } from './render.js?v=4.7';
-import { Snd } from './audio.js?v=4.7';
-import { CARS, carById } from './cars.js?v=4.7';
-import { GRIP, coastY, riverX } from './cidade.js?v=4.7';
-import { Net } from './net.js?v=4.7';
-import { Painel } from './painel.js?v=4.7';
-import { FINISH } from './gfx.js?v=4.7';
-import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.7';
-const VER = '4.7';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.8';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.8';
+import { World, LADDER } from './render.js?v=4.8';
+import { Snd } from './audio.js?v=4.8';
+import { CARS, carById } from './cars.js?v=4.8';
+import { GRIP, coastY, riverX } from './cidade.js?v=4.8';
+import { Net } from './net.js?v=4.8';
+import { Painel } from './painel.js?v=4.8';
+import { FINISH } from './gfx.js?v=4.8';
+import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.8';
+const VER = '4.8';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -422,7 +422,11 @@ function update(dt) {
   acc += dt;
   while (acc >= STEP) {
     acc -= STEP;
-    for (let i = 0; i < nl; i++) { const c = cs[i]; c.step(STEP, locked || c.done); collide(c, state.scores[i]); if (cones.length) coneHits(c); }
+    for (let i = 0; i < nl; i++) {   // muito rápido (Uno com escada), passos menores: no máximo ~0,6 m por passo, sem atravessar parede
+      const c = cs[i], k = c.speed > 60 ? Math.min(20, Math.ceil(c.speed * STEP / 0.6)) : 1;
+      for (let j = 0; j < k; j++) { c.step(STEP / k, locked || c.done); collide(c, state.scores[i]); }
+      if (cones.length) coneHits(c);
+    }
     if (cs.length === 2 && (!on || rem)) carCar(cs[0], cs[1], on);
   }
   if (rem && cones.length) coneHits(cs[1]);
@@ -771,6 +775,7 @@ function frame(now) {
     world.menuShift = state.phase === 'menu' && ui.scr !== 'title' && innerWidth > 760;
     if (state.phase === 'menu') demoDrive(dt);
     else if (state.phase !== 'paused') update(dt);
+    world.sonicExtra = state.T ? state.T.jets || (state.T.traffic && state.T.traffic.R.jets) : null;
     world.frame(dt, state.cars, state.two);
     world.render(); hud();
   }
@@ -1152,7 +1157,7 @@ document.querySelectorAll('[data-vol]').forEach(r => {
 // ---------------------------------------------------------------- modo admin (escondido: 5 toques na versão)
 function fleetSync() {   // carros do trânsito na garagem (com o modo admin e a opção ligados)
   const F = world && world.fleetDefs || [], want = admin.on && admin.fleet;
-  for (const d of F) { const i = CARS.indexOf(d); if (want && i < 0) CARS.push(d); else if (!want && i >= 0) CARS.splice(i, 1); }
+  for (const d of F) { const i = CARS.indexOf(d); if (want && !d.hide && i < 0) CARS.push(d); else if ((!want || d.hide) && i >= 0) CARS.splice(i, 1); }
   if (F.length && !CARS.some(c => c.id === opt.car)) { opt.car = CARS[0].id; store.set('car', opt.car); }
 }
 const adminSave = () => store.set('admin', admin);
@@ -1190,13 +1195,13 @@ document.querySelectorAll('[data-cam]').forEach(b => { b.classList.toggle('sel',
 const setZoom = () => { if (world) world.zoom = (MOBILE ? 0.72 : 1) * ({ perto: 0.8, normal: 1, longe: 1.22 }[opt.cam] || 1); };
 $('optSound').onclick = toggleSound; $('optSound').textContent = opt.sound ? 'Som ligado' : 'Som desligado';
 $('credits').innerHTML = [
-  ...CARS.map(c => ['Modelo 3D · ' + c.short, c.credit]),
+  ...CARS.filter(c => c.id !== 'unoesc').map(c => ['Modelo 3D · ' + (c.id === 'uno' ? 'Uno (e o Uno com escada)' : c.short), c.credit]),
   ['Carros do trânsito', FLEET_CREDIT],
   ['Som do motor e dos pneus', 'Sintetizados em tempo real por modelo físico (pulsos de cada cilindro, escape, admissão e turbo), sem gravações.'],
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.7.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.8.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1208,6 +1213,13 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
 (async () => {
   try {
     world = new World($('game'), opt.quality); setZoom();
+    world.onBoom = (c, M) => {   // estrondo: do jogador na hora; do Uno com escada do trânsito, chega com o atraso do som (343 m/s)
+      const i = state.cars.indexOf(c), p = state.cars[0];
+      if (i >= 0) { Snd.boom(1, state.two ? (i ? 0.5 : -0.5) : 0); buzz(400); if (i === 0 || !state.two) msg('BARREIRA DO SOM!', 1.6, true); return; }
+      if (!p) return; const d = Math.hypot(c.x - p.x, c.y - p.y);
+      Snd.boom(Math.max(0.25, Math.min(1, 1.3 - d / 700)), Math.max(-1, Math.min(1, (c.x - p.x) / 150)), Math.min(2.5, d / 343));
+      setTimeout(() => { buzz(200); msg('O Uno com escada quebrou a barreira do som!', 2); }, Math.min(2500, d / 0.343));
+    };
     const lv = store.get(lvlKey(), { l: 0, stop: false });
     world.setLevel(world.soft ? Math.max(lv.l, LADDER.length - 1) : lv.l); perf.stop = !!lv.stop; liteCss();
     if (world.soft) {   // sem aceleração: avisa e, uma vez, recarrega já na qualidade baixa (sem antisserrilhado)
@@ -1221,6 +1233,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   adminSync(); buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v4.7');
+  console.info('PILOTAR v4.8');
   requestAnimationFrame(frame);
 })();

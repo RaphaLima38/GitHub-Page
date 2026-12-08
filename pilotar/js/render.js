@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=4.7';
-import { buildCity4 } from './cidade3d.js?v=4.7';
-import { buildHighway } from './estrada3d.js?v=4.7';
-import { ExhaustFx } from './flames.js?v=4.7';
-import * as G from './gfx.js?v=4.7';
-import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.7';
-import { fleetDefs } from './frota.js?v=4.7';
+import { rng } from './tracks.js?v=4.8';
+import { buildCity4 } from './cidade3d.js?v=4.8';
+import { buildHighway } from './estrada3d.js?v=4.8';
+import { ExhaustFx } from './flames.js?v=4.8';
+import { Sonic } from './sonico.js?v=4.8';
+import * as G from './gfx.js?v=4.8';
+import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.8';
+import { fleetDefs } from './frota.js?v=4.8';
 // pintura com verniz dos carros da frota: a mesma máscara (só a lata pinta; o verniz também só nela)
 const fleetPaint = m => { const p = maskPaint(G.paintMat(m)); p.metalness = m.metalness; p.roughness = m.roughness; p.clearcoatMap = m.roughnessMap; return p; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -159,8 +160,12 @@ export class World {
     const fleet = loadFleet(loader, 'assets/frota.glb', e => tell(defs.length, e)).then(F => {
       this.fleet = F; this.fleetDefs = fleetDefs(F.cars);
       for (const d of this.fleetDefs) this.templates[d.id] = this.prepModel(heroModel(F, d.fid), d);
-    }).catch(e => { console.warn('frota', e); this.fleet = null; this.fleetDefs = []; });
-    await Promise.all(defs.map((d, i) => loader.loadAsync(d.model, e => tell(i, e)).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })).concat(fleet));
+      for (const d of defs) if (d.fid) {   // carros da garagem feitos com a frota (Uno): física, luzes e escape vêm dela
+        const f = this.fleetDefs.find(x => x.fid === d.fid); d.spec = f.spec; d.look = f.look;
+        this.templates[d.id] = this.prepModel(heroModel(F, d.fid), d);
+      }
+    }).catch(e => { console.warn('frota', e); this.fleet = null; this.fleetDefs = []; for (let i = defs.length - 1; i >= 0; i--) if (defs[i].fid) defs.splice(i, 1); });
+    await Promise.all(defs.filter(d => d.model).map(d => loader.loadAsync(d.model, e => tell(defs.indexOf(d), e)).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })).concat(fleet));
   }
   // ajustes de material feitos uma vez por modelo (vidro sem transmissão, luzes)
   prepModel(model, d) {
@@ -489,7 +494,7 @@ export class World {
     // balanço da carroceria (inclina na curva, mergulha na freada)
     // (graus por g de cada carro, um pouco exagerado para aparecer de cima; ax/ay já vêm da suspensão com mola e amortecedor)
     const su = c.s.susp || [1.8, 0.6, 1.5, 1.0], kd = Math.PI / 180 / 9.81 * 1.6;
-    v.sx = (v.sx || 0) + (-c.ax * su[3] * kd - (v.sx || 0)) * Math.min(1, dt * 14); v.body.rotation.x = v.sx + hp;
+    v.sx = (v.sx || 0) + (-clamp(c.ax || 0, -15, 15) * su[3] * kd - (v.sx || 0)) * Math.min(1, dt * 14); v.body.rotation.x = v.sx + hp;
     v.sz = (v.sz || 0) + (-c.ay * su[2] * kd - (v.sz || 0)) * Math.min(1, dt * 14); v.body.rotation.z = v.sz + hr;
     for (const p of v.pivots) {
       if (p.front) p.steer.rotation.y = -c.delta;
@@ -526,6 +531,7 @@ export class World {
       cm0.sw = (cm0.sw || 0) + (-ax * 0.32 - (cm0.sw || 0)) * Math.min(1, dt * 2.5);
       tx = c0.x + c0.vx * lead + ch * cm0.sw; ty = c0.y + c0.vy * lead + sh * cm0.sw;
       th += Math.max(0, ax) * 0.7;
+      if (this.sonic) th += this.sonic.punch * this.sonic.punch * 30;   // estrondo: a câmera dá um tranco para cima
     }
     if (this.menuShift) { const vw = 2 * th * Math.tan(16 * Math.PI / 180) * this.camera.aspect; tx -= vw * 0.2; }
     const cm = this.cam;
@@ -549,6 +555,12 @@ export class World {
     this.sun.target.position.set(cm.x, cm.gz, cm.y); this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 120);
     const s = Math.max(45, cm.h * 0.75); Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s }); this.sun.shadow.camera.updateProjectionMatrix();
     if (this.cityFx) this.cityFx.update(dt);
+    // barreira do som (carros com foguete): efeitos no mundo; o som e a vibração ficam com o main (onBoom)
+    const jx = this.sonicExtra && this.sonicExtra.length ? cars.concat(this.sonicExtra) : cars;
+    if (jx.some(c => c && c.s && c.s.jet) || this.sonic) {
+      if (!this.sonic || this.sonic.scene !== this.scene) { if (this.sonic) this.sonic.dispose(); this.sonic = new Sonic(this.scene, this.Q.r); }
+      this.sonic.update(dt, jx, this.smoke, (c, M) => { if (c.step) this.shake = Math.max(this.shake || 0, 1.6); if (this.onBoom) this.onBoom(c, M); });
+    }
     if (this.rain) this.rain.update(dt, cm.x, cm.y, cm.h);
     // recorte: viaduto/prédio entre a câmera e o carro (os dois do duelo)
     // embaixo do viaduto o buraco abre mais (a pista de cima fica translúcida em volta do carro)

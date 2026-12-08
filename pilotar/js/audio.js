@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.7', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.8', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
     const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
@@ -126,6 +126,12 @@ export const Snd = {
     ch.roll = this.filter('lowpass', 240, 0.7); ch.rollG = ctx.createGain(); ch.rollG.gain.value = 0; n2.connect(ch.roll); ch.roll.connect(ch.rollG); ch.rollG.connect(pan);
     const n3 = this.noiseSrc();
     ch.wind = this.filter('highpass', 700, 0.5); ch.windG = ctx.createGain(); ch.windG.gain.value = 0; n3.connect(ch.wind); ch.wind.connect(ch.windG); ch.windG.connect(pan);
+    // assobio do vento nos degraus da escada (Uno com escada): tom de Strouhal, f ≈ 0,2·v/d com degrau de 3 cm
+    ch.lad = this.filter('bandpass', 300, 18); ch.ladG = ctx.createGain(); ch.ladG.gain.value = 0; n3.connect(ch.lad); ch.lad.connect(ch.ladG); ch.ladG.connect(pan);
+    // foguete da escada (rugido grave + chiado) e o tremor do ar em volta de Mach 1 (só em carro com jet)
+    ch.jet = this.filter('lowpass', 600, 0.8); ch.jetH = this.filter('bandpass', 2400, 0.7); ch.jetG = ctx.createGain(); ch.jetG.gain.value = 0;
+    n2.connect(ch.jet); n3.connect(ch.jetH); ch.jet.connect(ch.jetG); ch.jetH.connect(ch.jetG); ch.jetG.connect(pan);
+    ch.buf = this.filter('lowpass', 90, 0.9); ch.bufG = ctx.createGain(); ch.bufG.gain.value = 0; n2.connect(ch.buf); ch.buf.connect(ch.bufG); ch.bufG.connect(pan);
     ch.grav = this.filter('bandpass', 2600, 0.6); ch.gravG = ctx.createGain(); ch.gravG.gain.value = 0; n3.connect(ch.grav); ch.grav.connect(ch.gravG); ch.gravG.connect(pan);
     // assobio das engrenagens de corrida (dentes retos)
     ch.whine = [ctx.createOscillator(), ctx.createOscillator()]; ch.whine[1].type = 'triangle';
@@ -153,7 +159,7 @@ export const Snd = {
     this.humG.gain.setTargetAtTime(view && view.city ? 0.05 * F : 0, t, 0.8);
     this.chans.forEach((ch, k) => {
       const c = cars[k];
-      if (!c) { ch.eg.gain.setTargetAtTime(0, t, 0.08); [ch.sqG, ch.scrubG, ch.rollG, ch.windG, ch.gravG, ch.whineG, ch.reflG].forEach(g => g.gain.setTargetAtTime(0, t, 0.08)); return; }
+      if (!c) { ch.eg.gain.setTargetAtTime(0, t, 0.08); [ch.sqG, ch.scrubG, ch.rollG, ch.windG, ch.gravG, ch.whineG, ch.reflG, ch.ladG, ch.jetG, ch.bufG].forEach(g => g.gain.setTargetAtTime(0, t, 0.08)); return; }
       // posição: lado na tela (esquerda/direita), distância em metros e Doppler de quem passa perto
       let pn = two ? (k ? 0.5 : -0.5) : 0, att = 1, lpf = 20000, dop = 1;
       if (view && view.halfW) {
@@ -211,6 +217,12 @@ export const Snd = {
       ch.rollG.gain.setTargetAtTime(clamp(spd / 55, 0, 1) * (rain ? 0.4 : 0.22) * F, t, 0.1);   // na chuva: chiado da água no pneu
       ch.roll.frequency.setTargetAtTime(rain ? 1100 : 240, t, 0.3);
       ch.windG.gain.setTargetAtTime(Math.pow(clamp(spd / 70, 0, 1), 2) * 0.12 * F, t, 0.15);
+      if (c.s && c.s.jet) {   // jato: cresce com o empuxo; perto de Mach 1 o ar sacode (rajadas graves), depois ronca contínuo
+        const j = c.jet || 0, M = spd / 343, bz = Math.exp(-Math.pow((M - 0.97) / 0.07, 2)), sup = clamp((M - 1) / 0.3, 0, 1);
+        ch.jet.frequency.setTargetAtTime(300 + 700 * j, t, 0.1); ch.jetG.gain.setTargetAtTime(j * (0.32 + 0.18 * Math.random()) * F, t, 0.04);
+        ch.bufG.gain.setTargetAtTime((bz * (0.4 + 0.9 * Math.random()) + sup * 0.45) * F, t, bz > 0.3 ? 0.02 : 0.2);
+      } else if (ch.jetG.gain.value > 0) { ch.jetG.gain.setTargetAtTime(0, t, 0.1); ch.bufG.gain.setTargetAtTime(0, t, 0.1); }
+      if (ch.profile === 'uno_esc') { ch.lad.frequency.setTargetAtTime(clamp(6.7 * spd, 60, 900), t, 0.1); ch.ladG.gain.setTargetAtTime(Math.pow(clamp(spd / 60, 0, 1.5), 2) * 0.9 * F, t, 0.15); }
       ch.gravG.gain.setTargetAtTime(c.offroad && spd > 2 ? clamp(spd / 20, 0, 1) * 0.25 * (0.6 + Math.random() * 0.8) * F : 0, t, 0.03);
     });
     this.traffic(view && view.traffic, view);
@@ -280,6 +292,51 @@ export const Snd = {
     o.connect(f); f.connect(g); g.connect(ch.att); o.start(t); o.stop(t + 0.13);
   },
   // batida: baque grave + ruído + "clang" metálico, proporcional à força
+  // estrondo sônico: onda N (dois estalos secos ~0,13 s um do outro), o baque grave de cada um, o trovão que rola
+  // depois, janelas chacoalhando e os ecos dos prédios (cada vez mais abafados, espalhados nos dois lados)
+  boomBuf() {
+    if (this._boom) return this._boom;
+    const sr = this.ctx.sampleRate, N = Math.floor(sr * 3.6), B = this.ctx.createBuffer(2, N, sr), L = B.getChannelData(0), R = B.getChannelData(1);
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const dry = new Float32Array(Math.floor(sr * 1.2)), Tn = 0.13, rise = 0.0003, hp = Math.exp(-2 * Math.PI * 45 / sr);
+    let x1 = 0, y1 = 0, nz = 0;
+    for (let i = 0; i < dry.length; i++) {
+      const t = i / sr; let v = 0, c = 0;
+      if (t < Tn) v = (t < rise ? t / rise : 1) * (1 - 2 * t / Tn) * 0.8;             // a onda N (sobe de estalo, desce em rampa, volta de estalo)
+      else if (t < Tn + rise) v = -0.8 * (1 - (t - Tn) / rise);
+      const h = y1 = hp * (y1 + v - x1); x1 = v;                                   // (sem o grave que caixa nenhuma toca: sobram os dois estalos)
+      for (const t0 of [0, Tn]) if (t >= t0) {
+        const u = t - t0; nz = rnd() * 2 - 1;
+        c += nz * Math.exp(-u / 0.0016) * 0.55;                                    // estalo seco (todas as frequências)
+        c += Math.tanh(1.7 * Math.sin(2 * Math.PI * (90 * u - 60 * u * u))) * Math.exp(-u / 0.16) * 0.55;   // baque (com harmônicos: aparece até em celular)
+      }
+      dry[i] = h + c;
+    }
+    let lp = 0, lp2 = 0, br = 0;
+    for (let i = 0; i < N; i++) {
+      const t = i / sr, w = rnd() * 2 - 1; br = br * 0.995 + w * 0.06; lp += (br - lp) * 0.02; lp2 += (w - lp2) * 0.07;   // trovão: grave que rola + médio que estala
+      const env = (1 - Math.exp(-t / 0.03)) * Math.exp(-t / 0.95), mid = (lp2 - lp * 0.5) * 2.4 * (1 - Math.exp(-t / 0.08)) * Math.exp(-t / 0.6) * (0.6 + 0.4 * Math.sin(t * 23) * Math.sin(t * 7.3));
+      const rat = (rnd() < 0.002 * Math.exp(-t / 0.5) ? (rnd() * 2 - 1) * 0.35 : 0), rum = lp * 2.4 * env;
+      L[i] += rum + mid + rat; R[i] += rum * 0.9 - mid * 0.8 - rat * 0.7;
+    }
+    const echo = [[0, 1, 1, 0], [0.19, 0.5, 0.35, -0.6], [0.33, 0.38, 0.22, 0.7], [0.55, 0.26, 0.14, -0.3], [0.86, 0.17, 0.08, 0.5], [1.3, 0.1, 0.05, -0.8], [1.9, 0.06, 0.03, 0.2]];
+    for (const [d, gn, k, pan] of echo) {   // (k: quanto deixa passar de agudo; pan: de que lado volta)
+      const o = Math.floor(d * sr); let y = 0;
+      for (let i = 0; i < dry.length && o + i < N; i++) { y += (dry[i] - y) * (d ? k : 1); const v = y * gn; L[o + i] += v * (1 - Math.max(0, pan)); R[o + i] += v * (1 + Math.min(0, pan)); }
+    }
+    const kl = 1 - Math.exp(-2 * Math.PI * 70 / sr);   // tira parte do subgrave (sobra volume para o estalo e o trovão médio)
+    for (const X of [L, R]) { let q = 0; for (let i = 0; i < N; i++) { q += (X[i] - q) * kl; X[i] -= 0.6 * q; } }
+    let pk = 0; for (let i = 0; i < N; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
+    for (let i = 0; i < N; i++) { L[i] *= 0.95 / pk; R[i] *= 0.95 / pk; }
+    return (this._boom = B);
+  },
+  boom(g = 1, pan = 0, delay = 0) {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime, s = ctx.createBufferSource(), o = ctx.createGain(), p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    s.buffer = this.boomBuf(); o.gain.value = clamp(g, 0, 1) * 1.25 * this.vol.fx; s.connect(o);
+    if (p) { p.pan.value = clamp(pan, -1, 1); o.connect(p); p.connect(this.bus); } else o.connect(this.bus);
+    s.start(t + delay);
+  },
   hit(force, kind = 'wall') {
     if (!this.ready) return;
     const ctx = this.ctx, t = ctx.currentTime, v = clamp(force / 14, 0.05, 1), out = ctx.createGain(); out.gain.value = this.vol.fx; out.connect(this.bus);
