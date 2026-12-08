@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { rng } from './tracks.js?v=3.9';
 import { buildCity } from './city3d.js?v=3.9';
+import { buildCity4 } from './cidade3d.js?v=3.9';
 import { buildHighway } from './estrada3d.js?v=3.9';
 import { ExhaustFx } from './flames.js?v=3.9';
 import * as G from './gfx.js?v=3.9';
@@ -179,7 +180,7 @@ export class World {
     this.T = T; this.cars = []; this.dynamic = []; this.lampDef = null; this.cityFx = null;
     if (this.lampSys) { this.lampSys.dispose(); this.lampSys = null; }
     if (this.deckSys) { this.deckSys.dispose(); this.deckSys = null; }
-    this.lampDef = this.deckDef = null;
+    this.lampDef = this.deckDef = null; this.patchOpt = null;
     this.night = !!(th.lamps || T.theme === 'noite' || T.theme === 'tunel'); this.hlN = 0; for (const c of this.hlU.uHc.value) c.set(0, 0, 0, 0);
     S.background = new THREE.Color(th.sky); S.fog = new THREE.Fog(th.fog[0], th.fog[1], th.fog[2]);
     // reflexos: o céu do horário (com sol, nuvens e, à noite, os postes) desenhado uma vez
@@ -204,8 +205,9 @@ export class World {
     const tile = T.theme === 'tarde' ? 8 : 24;
     gTex.repeat.set((W + 400) / tile, (H + 400) / tile);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 400, H + 400), new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.95 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0, cy); ground.receiveShadow = true; ground.userData.ground = true; S.add(ground); this.ground = ground;
+    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, T.v4 ? -3.6 : 0, cy); ground.receiveShadow = true; ground.userData.ground = true; S.add(ground); this.ground = ground;
     if (T.hwy) this.cityFx = buildHighway(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
+    else if (T.v4) this.cityFx = buildCity4(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.arena) this.buildArena(T); else this.buildRoad(T);
     const Q = this.Q;

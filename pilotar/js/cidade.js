@@ -521,9 +521,29 @@ const BCFG = {
   'Bairro Sul': { set: 2.5, w: [16, 26], d: [16, 26], gap: 2.5, k: 'predio' },
   'Bairro do Mar': { set: 2.5, w: [16, 26], d: [16, 26], gap: 2.5, k: 'predio' },
 };
+// pátio de contêineres: fileiras duplas ao longo do lado maior, pilhas de 1 a 3, corredores de 14 m
+function containers(f, O, B) {
+  const r = rng(91 + Math.floor(f.cx)), P = f.poly; let best = 0, a = 0;
+  for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > best) { best = L; a = Math.atan2(q[1] - p[1], q[0] - p[0]); } }
+  const dx = Math.cos(a), dy = Math.sin(a), mx = -dy, my = dx; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (const p of P) { const u = (p[0] - f.cx) * dx + (p[1] - f.cy) * dy, v = (p[0] - f.cx) * mx + (p[1] - f.cy) * my; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  const W = 12.2, D = 2.44, M = 16;
+  for (let v = v0 + M; v < v1 - M; v += 2 * D + 0.3 + 14) for (let k = 0; k < 2; k++) {
+    const vv = v + k * (D + 0.3);
+    for (let u = u0 + M; u < u1 - M - W; u += W + 0.4 + (r() < 0.12 ? 14 : 0)) {
+      const cu = u + W / 2, x = f.cx + dx * cu + mx * vv, y = f.cy + dy * cu + my * vv;
+      const cs = [[-W / 2 - 1, -D / 2 - 1], [W / 2 + 1, -D / 2 - 1], [W / 2 + 1, D / 2 + 1], [-W / 2 - 1, D / 2 + 1]].map(([p, q]) => [x + dx * p + mx * q, y + dy * p + my * q]);
+      if (!cs.every(c => inPoly(P, c[0], c[1])) || !occFree(O, x - 7, y - 7, x + 7, y + 7, (X, Y) => Math.abs((X - x) * dx + (Y - y) * dy) < W / 2 + 0.5 && Math.abs((X - x) * mx + (Y - y) * my) < D / 2 + 0.5)) continue;
+      if (r() < 0.15) continue;   // vaga vazia
+      const n = 1 + Math.floor(r() * r() * 3.2);
+      B.push({ x, y, a, w: W, d: D, h: n * 2.6, k: 'cont', n, c: r(), s: Math.floor(r() * 1e6), dist: f.dist });
+    }
+  }
+}
 function lots(F, O, r) {
-  const B = [], walls = [];
+  const B = [], walls = [], yard = [], ry = rng(77);   // (sorteio à parte: as árvores do quintal não mexem no resto)
   for (const f of F) {
+    if (f.kind === 'patio') { containers(f, O, B); continue; }
     if (f.kind !== 'urb') continue;
     const C = BCFG[f.dist]; if (!C) continue;
     const P = f.poly, n = P.length; let acc = 0;
@@ -550,6 +570,11 @@ function lots(F, O, r) {
           else h = 3.2 + r() * 3.4;
           B.push({ x: cx, y: cy, a: Math.atan2(dy, dx), w: ww, d, h, k, c: r(), s: Math.floor(r() * 1e6), dist: f.dist });
           occStamp(O, cx - ex, cy - ey, cx + ex, cy + ey, 2, (x, y) => { const lx = (x - cx) * dx + (y - cy) * dy, ly = (x - cx) * mx + (y - cy) * my; return Math.abs(lx) < hx + C.gap / 2 + 0.6 && Math.abs(ly) < hy + 1.2; });
+          // árvore no quintal (atrás da casa), se couber
+          if ((k === 'casa' || k === 'sobrado') && ry() < (k === 'casa' ? 0.7 : 0.35)) {
+            const u = ww * (0.2 + ry() * 0.6), v = d + 3 + ry() * 4, tx = fx + dx * u + mx * v, ty = fy + dy * u + my * v;
+            if (inPoly(P, tx, ty)) yard.push([tx, ty, 0.7 + ry() * 0.5, ry() < 0.2 ? 1 : 0]);
+          }
           // muro com portão na frente da casa (Jardins)
           if (C.muro && k === 'casa') { const m0 = sw + 0.4; walls.push({ x0: px + mx * m0, y0: py + my * m0, x1: px + mx * m0 + dx * (ww + C.gap * 0.6), y1: py + my * m0 + dy * (ww + C.gap * 0.6), gate: 0.25 + r() * 0.5, c: r() }); }
           s += ww + C.gap;
@@ -558,7 +583,9 @@ function lots(F, O, r) {
       acc = 0;
     }
   }
-  return { B, walls };
+  // (depois de todas as casas: a árvore só fica se não encostar em nada)
+  const ok = yard.filter(([x, y]) => { const f = (X, Y) => Math.hypot(X - x, Y - y) < 1.2; if (!occFree(O, x - 1.2, y - 1.2, x + 1.2, y + 1.2, f)) return false; occStamp(O, x - 2.4, y - 2.4, x + 2.4, y + 2.4, 2, (X, Y) => Math.hypot(X - x, Y - y) < 2.4); return true; });
+  return { B, walls, yard: ok };
 }
 
 // ---------------------------------------------------------------- sinalização, postes, estacionados, árvores, buracos
@@ -790,9 +817,9 @@ export function buildCity(opts = {}) {
   }
   const nh = new Hash(20); for (const n of G.nodes) if (n.poly) nh.add(n, n.x - n.r, n.y - n.r, n.x + n.r, n.y + n.r);
   const { T: TR, Fi } = rasters(G, F, eh);
-  const O = occupancy(G), { B, walls: muros } = lots(F, O, r);
+  const O = occupancy(G), { B, walls: muros, yard } = lots(F, O, r);
   signals(G);
-  const P = props(G, F, O, r, eh);
+  const P = props(G, F, O, r, eh); for (const t of yard) P.trees.push(t);
   for (const e of G.edges) e.feat = [];
   for (const b of P.bumps) G.edges[b.e].feat.push(b);
   const hh = new Hash(8); for (const h of P.holes) hh.add(h, h[0] - h[2], h[1] - h[2], h[0] + h[2], h[1] + h[2]);
