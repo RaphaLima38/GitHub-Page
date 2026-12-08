@@ -419,7 +419,11 @@ function makeBuilder(W, T, M, PG, opt) {
     if (k === 'rua' || k === 'ind' || k === 'serra') { for (const sg of [-1, 1]) line(p, Fr, sg * 0.13, 0.1, PAINT_Y); }
     if (k === 'resid') line(p, Fr, 0, 0.12, PAINT_Y, 3, 4);
     if (k === 'serra') for (const sg of [-1, 1]) line(p, Fr, sg * (K.hw - 0.25), 0.12, PAINT_W);
-    if (K.pk) for (const sg of [-1, 1]) line(p, Fr, sg * (K.hw - K.pk), 0.1, PAINT_W, 1.2, 4.2);
+    if (K.pk) for (const sg of [-1, 1]) {   // faixa de estacionamento: linha contínua e as vagas (6,4 m) marcadas até o meio-fio
+      line(p, Fr, sg * (K.hw - K.pk), 0.1, PAINT_W);
+      const o0 = sg > 0 ? K.hw - K.pk : -K.hw + 0.15, o1 = sg > 0 ? K.hw - 0.15 : -(K.hw - K.pk);
+      for (let s = e.tA + 12 - 3.2; s <= e.L - e.tB - 12 + 3.3; s += 6.4) if (s >= sa && s <= sb) strip(p, [frameAt(e, s - 0.06), frameAt(e, s + 0.06)], o0, o1, 0.02, 0, PAINT_W);
+    }
     if (K.med) for (const sg of [-1, 1]) { line(p, Fr, sg * (K.med / 2 + 0.25), 0.1, PAINT_Y); for (let q = 1; q < K.lanes[0]; q++) line(p, Fr, sg * (K.med / 2 + q * K.lw), 0.12, PAINT_W, 3, 6); if (k === 'anel') line(p, Fr, sg * (K.hw - 0.3), 0.12, PAINT_W); }
     // lombada (faixas amarelas por cima) e faixa elevada (zebra em cima)
     for (const f of e.feat) {
@@ -707,7 +711,6 @@ export function buildCity4(W, T, helpers) {
     inst(g, PG.crown1, M.crown, tr[1], (x, i, m) => { m.setMatrixAt(i, mat4(x[0], x[1], z[1][i], rr() * 6, x[2], x[2] * 1.1, x[2])); m.setColorAt(i, col.setHSL(0.3 + rr() * 0.06, 0.35 + rr() * 0.15, (0.13 + rr() * 0.06) * sc())); });
     inst(g, PG.palmTrunk, M.bark, tr[2], (x, i, m) => m.setMatrixAt(i, mat4(x[0], x[1], z[2][i], 0, x[2], 7 * x[2], x[2])));
     inst(g, PG.crown2, M.palm, tr[2], (x, i, m) => { m.setMatrixAt(i, mat4(x[0], x[1], z[2][i] + 7 * x[2], rr() * 6, x[2], x[2], x[2])); m.setColorAt(i, col.setHSL(0.22 + rr() * 0.05, 0.45, (0.24 + rr() * 0.06) * sc())); });
-    inst(g, PG.car, M.car, t.parked, (p, i, m) => { m.setMatrixAt(i, mat4(p.x, p.y, p.z, p.a)); m.setColorAt(i, col.set(p.col)); });
     inst(g, PG.bench, M.wood, t.benches, (b, i, m) => m.setMatrixAt(i, mat4(b.x, b.y, 0.15, b.a)));
   }
 
@@ -822,9 +825,9 @@ export function buildCity4(W, T, helpers) {
   }
 
   // ------------------------------------------------ trânsito: um desenho repetido para todos os carros (os longe ficam escondidos)
-  const TC = T.traffic ? T.traffic.cars : [];
+  const TC = T.traffic ? T.traffic.all || T.traffic.cars : [];   // (com os estacionados)
   if (TC.length && W.fleet) {   // os modelos da frota (pintura, rodas que viram, setas, freio, faróis)
-    fx.fleet = new FleetView(S, W.fleet, { max: Q.r >= 3 ? 64 : Q.r >= 2 ? 48 : 32, shadows: !low, paint: !!Q.paint, blob: blobTex(), night });
+    fx.fleet = new FleetView(S, W.fleet, { max: Q.r >= 3 ? 128 : Q.r >= 2 ? 96 : 64, shadows: !low, paint: !!Q.paint, blob: blobTex(), night });
     fx.cars = TC;
   } else if (TC.length) {
     const tm = fx.traffic = new THREE.InstancedMesh(PG.car, M.car, TC.length);

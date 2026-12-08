@@ -119,6 +119,31 @@ const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 13, B: 11, alat: 19, pat: 0
     a.esc = fm.m === UNOESC ? 1 : 0;
     place(a, l, u); a.v = l.v * P.drv * 0.7; cars.push(a); id++;
   }
+  // ------------------------------------------------ estacionados: nas vagas das ruas com faixa de estacionamento, modelo e cor
+  // sorteados. Parados (freio de mão puxado) até alguém chegar perto: aí viram carro de verdade e podem ser batidos,
+  // empurrados e arrastados; depois de parados e longe de todo mundo voltam a dormir onde ficaram. Sem trânsito, não há.
+  const parked = [], HOLD = { gas: 0, brake: 1, steer: 0, hb: 1 };
+  if (count > 0 && T.props) T.props.parked.forEach((s, i) => {
+    if (avoid.some(q => Math.hypot(q[0] - s.x, q[1] - s.y) < 14)) return;
+    const fm = pickModel(hash(i, 41), hash(i, 42));
+    parked.push({ id: 50000 + i, park: true, m: fm.m, pk: fm.k, col: fm.hex, len: FROTA[fm.m].L, x: s.x, y: s.y, z: s.z, h: s.a, co: Math.cos(s.a), si: Math.sin(s.a),
+      v: 0, pt: 0, rl: 0, st: 0, ws: 0, brk: 0, sig: 0, haz: 0, rev: 0, c: null, lost: true, off: 0, dl: 0, bl: 0, alarm: 0 });
+  });
+  function parkWake(players) {
+    if (R.client || !R.specs || !parked.length) return;
+    for (const p of parked) {
+      let d = 1e9; for (const q of players) d = Math.min(d, Math.abs(q.x - p.x) + Math.abs(q.y - p.y));
+      if (!p.c && d < 16) { p.c = physCar(p, R.specs[p.m]); p.c.input = HOLD; R.pphys.push(p); }
+      else if (p.c && d > 45 && p.c.speed < 0.5) { p.c = null; R.pphys.splice(R.pphys.indexOf(p), 1); }
+    }
+  }
+  function parkSync(p, dt) {
+    const c = p.c, [vx] = c.body(), dv = Math.hypot(c.vx - (p.pvx ?? c.vx), c.vy - (p.pvy ?? c.vy)); p.pvx = c.vx; p.pvy = c.vy;
+    if (dv > 1.5 * Math.max(1, dt * 60) && !p.alarm) p.alarm = 25;   // bateram: o alarme dispara (pisca-alerta)
+    p.v = vx; p.x = c.x; p.y = c.y; p.h = c.h; p.co = Math.cos(c.h); p.si = Math.sin(c.h);
+    if (T.ground) p.z = c.z = T.ground(c.x, c.y, p.z + 0.6) ?? p.z;
+    p.ws += vx / c.s.R * dt; p.rl = clamp(0.007 * vx * c.r, -0.05, 0.05);
+  }
   // deslocamento lateral suave (curva em S): vai a `to` com velocidade lateral máx. vm e aceleração lateral al
   const sLat = (p, vk, to, dt, vm = 1.5, al = 1.3) => {
     const e = to - p, want = Math.sign(e) * Math.min(vm, Math.sqrt(2 * al * Math.abs(e)));
@@ -156,7 +181,7 @@ const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 13, B: 11, alat: 19, pat: 0
   for (const a of cars) pose(a, 0);
 
   // ------------------------------------------------ passo
-  const R = { clock: 0, recT: 0, phys: [], horns: [], intr: [], max: 20, specs: null, hook: null, client: false, mgT: 0 };
+  const R = { clock: 0, recT: 0, pphys: [], phys: [], horns: [], intr: [], max: 20, specs: null, hook: null, client: false, mgT: 0 };
   function nodeFree(N, a) {
     if (N.res != null && N.res !== a.id) return false;
     for (const l of N.prio || (N.prio = lanes.filter(l => l.to === N && l.rec && (N.ctrl === 'rot' ? l.e.o.rot : !l.rec.stop)))) for (const b of l.cars) if (b !== a && l.u1 - b.u < 16 && l.u1 - b.u > -1 && b.v > 0.8) return false;
@@ -392,7 +417,7 @@ const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 13, B: 11, alat: 19, pat: 0
       if (a.esc === 1 && a.pd < 34 && a.stun <= 0 && players.some(p => Math.abs((p.z || 0) - a.z) < 3)) { a.esc = 2; a.P = DEMON; a.lc = null; a.byp = null; a.hornCD = 0; horn(a, 0.18); a.hornQ = 0.35; }
       else if (a.esc === 2 && a.pd > 330) { a.esc = 0; a.m = UNO; a.snd = FROTA[UNO].snd; a.len = FROTA[UNO].L; a.P = persona(hash(a.id, 3), hash(a.id, 4)); nEsc--; respawn(a, players); }
     }
-    if ((R.mgT -= dt) <= 0) { R.mgT = 0.2; manage(players); }
+    if ((R.mgT -= dt) <= 0) { R.mgT = 0.2; manage(players); parkWake(players); }
     for (const l of lanes) { const C = l.cars; if (C.length > 1) C.sort((p, q) => p.u - q.u); for (let i = 0; i < C.length; i++) C[i].ix = i; }
     // fora do lugar na faixa (batido, contornando, no meio da troca de faixa, na alça colada na Expressa): os outros o
     // enxergam pela posição
@@ -409,11 +434,13 @@ const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 13, B: 11, alat: 19, pat: 0
     }
     // anda: carros de verdade (física a 120 Hz) e os outros na faixa
     for (const a of R.phys) drive(a, dt);
-    if (R.phys.length) {
-      const n = clamp(Math.ceil(dt * 120 - 0.01), 1, 4), h = dt / n;
-      for (let i = 0; i < n; i++) { for (const a of R.phys) a.c.step(h); if (R.hook) R.hook(R.phys, h); }
+    if (R.phys.length || R.pphys.length) {
+      const PH = R.pphys.length ? R.phys.concat(R.pphys) : R.phys, n = clamp(Math.ceil(dt * 120 - 0.01), 1, 4), h = dt / n;
+      for (let i = 0; i < n; i++) { for (const a of PH) a.c.step(h); if (R.hook) R.hook(PH, h); }
       for (const a of R.phys) sync(a, dt);
+      for (const p of R.pphys) parkSync(p, dt);
     }
+    for (const p of parked) if (p.alarm > 0) { p.alarm -= dt; p.haz = p.alarm > 0 ? 1 : 0; }
     for (const a of cars) {
       if (a.c) {
         [a.dl, a.dlv] = sLat(a.dl, a.dlv, 0, dt, 1.4, 1.2);
@@ -500,5 +527,5 @@ const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 13, B: 11, alat: 19, pat: 0
   }
   const setSpecs = s => { R.specs = s; };
   const setMax = n => { R.max = n; };
-  return { cars, lanes, step, pack, apply, R, outsOf, turnOf, routeAt, setSpecs, setMax };
+  return { cars, parked, all: cars.concat(parked), lanes, step, pack, apply, R, outsOf, turnOf, routeAt, setSpecs, setMax };
 }

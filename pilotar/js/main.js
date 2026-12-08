@@ -310,6 +310,10 @@ function collideCity(c, sc) {
     const vn = boxHit(c, { x: a.x, y: a.y, hx: (a.len || 4.4) / 2, hy: 0.92, c: a.co, s: a.si }, sc, a.v * a.co, a.v * a.si);
     if (vn > 1.5) { a.stun = Math.max(a.stun, 2.5 + vn * 0.15); a.v *= 0.4; }
   }
+  if (T.traffic) for (const p of T.traffic.parked) {   // estacionado dormindo (sem física ainda): bate como caixa
+    if (p.c) continue; const dx = p.x - c.x, dy = p.y - c.y; if (dx * dx + dy * dy > 42 || Math.abs((p.z || 0) - c.z) > 2) continue;
+    boxHit(c, { x: p.x, y: p.y, hx: (p.len || 4.4) / 2, hy: 0.92, c: p.co, s: p.si }, sc, 0, 0);
+  }
   const sf = T.surfAt(c.x, c.y, c.z);
   c.surface = GRIP[sf] * (state.wet ? (sf === 1 || sf === 2 ? 0.8 : 0.9) : 1); c.offroad = sf === 0 || sf === 4 ? 1 : 0;
   c.wallDist = Math.max(0.5, wd + 1.2);

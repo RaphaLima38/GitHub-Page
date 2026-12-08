@@ -887,7 +887,7 @@ function buildBase(opts = {}) {
   for (const l of P.lamps) circ(l.x, l.y, 0.16, l.z - 1, l.z + 6, 'poste');
   for (const l of P.lights) circ(l.x, l.y, 0.2, l.z - 1, l.z + 5.5, 'semaforo');
   for (const t of P.trees) circ(t[0], t[1], 0.28 + 0.2 * t[2], -4, 8, 'arvore');
-  for (const p of P.parked) box(p.x, p.y, 2.25, 0.95, p.a, p.z - 1, p.z + 1.5, 'carro');
+  // (estacionados: são do trânsito; ver transito.js)
   for (const b of P.benches) box(b.x, b.y, 0.9, 0.3, b.a, -1, 1, 'banco');
   circ(1000, 1420, 11, -1, 3, 'chafariz');
   // pilares do viaduto (no canteiro central quando passa em cima de avenida; nunca no meio da rua de baixo)
