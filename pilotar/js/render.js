@@ -7,6 +7,7 @@ import { buildCity4 } from './cidade3d.js?v=4.8';
 import { buildHighway } from './estrada3d.js?v=4.8';
 import { ExhaustFx } from './flames.js?v=4.8';
 import { Sonic } from './sonico.js?v=4.8';
+import { Debris } from './destroco.js?v=4.8';
 import * as G from './gfx.js?v=4.8';
 import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.8';
 import { fleetDefs } from './frota.js?v=4.8';
@@ -257,6 +258,9 @@ export class World {
     this.skids = new Skids(S, Q.skids);
     const sq = LADDER[this.lvl].smoke;
     this.smoke = new Smoke(S, sq && RANK[sq] < RANK[Q.smoke] ? sq : Q.smoke, th, this.camera);
+    // destroços do cenário (cidade): o que a batida arranca cai e rola
+    this.debris = T.v4 ? new Debris(S, (x, y, z) => T.ground(x, y, z), this.smoke) : null;
+    if (this.debris) this.debris.onImpact = (b, v, x, y) => { if (this.onDebris) this.onDebris(b, v, x, y); };
     // pós-processamento (Alta e Ultra): brilho de dia só nos reflexos fortes do sol na lataria e nas poças, à noite nas luzes
     if (this.post) this.post.setGrade(G.gradeKey(T.theme, th), th.bloom || 0.3, th.bloom ? 0.92 : 5);
     this.cam.init = false;
