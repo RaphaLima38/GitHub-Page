@@ -137,6 +137,9 @@ body.playing #hud{display:block}
 .spd em{font:700 11px 'JetBrains Mono';color:var(--muted);font-style:normal;margin-left:auto}.spd em.on{color:var(--amber-l)}.spd em:empty{display:none}.spd em+i{margin-left:8px}
 .spd i.man::after{content:'M';font-size:10px;vertical-align:super;margin-left:2px;color:var(--muted)}.spd i.deny{color:#ff4a3d;animation:blink .15s steps(2) infinite}
 .p2 .lbl,.p2 .spd{justify-content:flex-end;text-align:right}
+.cluster{position:absolute;left:50%;bottom:6px;width:min(470px,46vw);aspect-ratio:520/170;transform:translateX(-50%);transition:opacity .25s;filter:drop-shadow(0 6px 18px rgba(0,0,0,.55))}
+.cluster.dim{opacity:.32}#cluster2{display:none}#hud.two #cluster1{left:25%;width:min(380px,38vw)}#hud.two #cluster2{display:block;left:75%;width:min(380px,38vw)}
+#hud .panel .spd,#hud .panel .rpm{display:none}
 .drv{display:flex;align-items:center;gap:7px;margin-top:7px}.p2 .drv{justify-content:flex-end}
 .tyre{display:grid;grid-template-columns:8px 8px;gap:2px 9px}.tyre i{width:8px;height:12px;border-radius:3px;background:#3ddc6b;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);transition:box-shadow .3s}.tyre i.smk{box-shadow:0 0 7px 2px rgba(255,255,255,.7)}
 .tyreT{font:600 10px 'JetBrains Mono';color:var(--muted);min-width:26px}
@@ -189,7 +192,7 @@ body[data-touch=inclinar] #recal{display:block}
 #recal{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));pointer-events:auto;padding:10px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--stroke);font:700 12px Inter;color:var(--silver)}
 body.pad #touch{display:none!important}
 .mobileOnly{display:none}body.mobile .mobileOnly{display:block}
-body.mobile .panel{bottom:auto;top:10px;min-width:0;padding:6px 10px}body.mobile .spd b{font-size:26px}body.mobile #minimap{display:none}body.mobile .keys{display:none}
+body.mobile .panel{bottom:auto;top:10px;min-width:0;padding:6px 10px}body.mobile .cluster{width:min(300px,36vw);bottom:max(4px,env(safe-area-inset-bottom))}body.mobile .spd b{font-size:26px}body.mobile #minimap{display:none}body.mobile .keys{display:none}
 body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 @media (max-width:760px){#tracks{grid-template-columns:1fr}#menu::before{background:rgba(13,11,9,.82)}#menu[data-scr=title]::before{background:radial-gradient(ellipse at 50% 45%,rgba(13,11,9,.35),rgba(13,11,9,.9) 80%)}#menu[data-scr=garage]::before{background:linear-gradient(0deg,rgba(13,11,9,.9) 0%,rgba(13,11,9,.6) 45%,transparent 65%)}.scr{padding:14px;padding-bottom:14px}#scrGarage .card{align-self:flex-end;max-height:58%}#gHint,.hints{display:none}.slider{grid-template-columns:90px 1fr 36px}.keys{grid-template-columns:1fr}}
 @media (orientation:landscape) and (max-height:520px){.card{padding:14px}h3{margin:10px 0 6px}.track span{display:none}.cta{margin-top:10px;padding:10px}.mainNav{margin:12px 0 8px}.mainNav button{padding:6px 14px}.mainNav button b{font-size:24px}.news{display:none}#scrGarage .card{align-self:center;max-height:100%}#menu[data-scr=garage]::before{background:linear-gradient(90deg,rgba(13,11,9,.7),transparent 55%)}.scr{padding-bottom:14px}}
@@ -198,25 +201,25 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 4.0</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 4.1</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v4.0</span>
+    <span class="ver mono">v4.1</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v4.0</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v4.1</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v4.0: Cidade nova de verdade: centro com torres e a Via Expressa elevada com trevo e alças, avenidas com canteiro e semáforo, PARE, rotatória com chafariz, bairros de casas com quintal e muro, vila de paralelepípedo com sobrados, distrito industrial com galpões e contêineres, rio canalizado com pontes de corcova, serra com curvas, orla e praia. O chão agora tem altura: viadutos, rampas, lombadas, faixas elevadas e buracos que mexem na suspensão (e vibram o celular). Trânsito que vira nos cruzamentos, para no vermelho e sobe o viaduto, minimapa com os nomes dos bairros e a cidade montada aos poucos conforme você anda. C63 com farol halógeno, sombra dos postes no carro e asfalto sem pontinhos brilhando à noite. Na v3.9: postes com luz de verdade, farol de cada carro, lanterna iluminando o asfalto e cinco qualidades com a nova Ultra. Na v3.8: céu refletindo na pintura e no molhado, verniz, sombra embaixo dos carros, asfalto com relevo, poças e opção Mostrar FPS. Na v3.7: Dodge Challenger SRT Demon 170, V8 com compressor e 1.039 cv, com corte de giro cilindro a cilindro. Na v3.6: chamas do escape em 3D com faíscas e ponteiras do GT-R pretas. Na v3.5: acelerador eletrônico real (bem menos rodadas), volante sem passar do ponto, freio-motor real, MSR e largada do GT-R. Na v3.4: freios realistas (EBD, ABS, fadiga, balanço ajustável), burnout, freio de mão que para de vez e C63 sem limitador. Na v3.3: mapa Estrada, uma rodovia reta sem fim com 3 faixas por sentido, cenário gerado, horário, clima e trânsito. Na v3.2: rodas com rotação própria e pneu de verdade, mais aderência, tipos de pneu por carro na Garagem, freio de mão que trava e ré consertada. Na v3.1: física real dos carros (curva de torque, marchas, turbo, aerodinâmica e suspensão de cada carro), câmbio novo com punta-taco e opção manual, e mais sensação de velocidade. Na v3.0: Nissan GT-R (R35) com ronco de biturbo e tração integral ATTESA; Type R com assobio de turbo mais natural. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
+    <div class="news">Novo na v4.1: painel de instrumentos de verdade embaixo no centro, um para cada carro (GT3 RS, Type R, C63, GT-R e Demon), com ponteiros, luzes de troca e turbo; e o viaduto fica translúcido em volta do carro quando você passa por baixo. Na v4.0: cidade nova com viaduto e trevo, semáforos, bairros, vila, rio, serra, orla e trânsito. Na v3.9: postes com luz de verdade, farol de cada carro, lanterna iluminando o asfalto e cinco qualidades com a nova Ultra. Na v3.8: céu refletindo na pintura e no molhado, verniz, sombra embaixo dos carros, asfalto com relevo, poças e opção Mostrar FPS. Na v3.7: Dodge Challenger SRT Demon 170, V8 com compressor e 1.039 cv, com corte de giro cilindro a cilindro. Na v3.6: chamas do escape em 3D com faíscas e ponteiras do GT-R pretas. Na v3.5: acelerador eletrônico real (bem menos rodadas), volante sem passar do ponto, freio-motor real, MSR e largada do GT-R. Na v3.4: freios realistas (EBD, ABS, fadiga, balanço ajustável), burnout, freio de mão que para de vez e C63 sem limitador. Na v3.3: mapa Estrada, uma rodovia reta sem fim com 3 faixas por sentido, cenário gerado, horário, clima e trânsito. Na v3.2: rodas com rotação própria e pneu de verdade, mais aderência, tipos de pneu por carro na Garagem, freio de mão que trava e ré consertada. Na v3.1: física real dos carros (curva de torque, marchas, turbo, aerodinâmica e suspensão de cada carro), câmbio novo com punta-taco e opção manual, e mais sensação de velocidade. Na v3.0: Nissan GT-R (R35) com ronco de biturbo e tração integral ATTESA; Type R com assobio de turbo mais natural. Na v2.9.2: online consertado (a sala usa outro servidor e, quando a rede deixa, os aparelhos se ligam direto). Na v2.9.1: jogo bem mais leve em PC fraco. Na v2.9: mapa Cidade, horário e clima, modo Livre, modo Online e som com distância e Doppler.</div>
     <div class="news warn hidden" id="gpuWarn">O navegador está desenhando o jogo pelo processador, sem usar a placa de vídeo, por isso fica lento. Ative a aceleração: no Chrome ou Edge, Configurações › Sistema › “Usar aceleração de gráficos quando disponível”, e reinicie o navegador. Em PCs de faculdade ou empresa isso às vezes vem bloqueado.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
@@ -345,6 +348,7 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
   <div id="rival" class="hidden"></div><div id="fps" class="hidden mono"></div>
   <div class="panel p1"><div class="lbl" id="lap1"></div><div class="score" id="score1">0</div><div class="spd"><b id="spd1">0</b><small>km/h</small><em class="psi" id="psi1"></em><i id="gear1">N</i></div><div class="rpm"><div id="rpm1"></div></div><div class="drv"><div class="tyre" id="tyre1"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT1"></span><button class="aid" id="aid1" title="Assistências (T)"></button><span class="lamps" id="lamps1"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
   <div class="panel p2"><div class="lbl" id="lap2"></div><div class="score" id="score2">0</div><div class="spd"><b id="spd2">0</b><small>km/h</small><em class="psi" id="psi2"></em><i id="gear2">N</i></div><div class="rpm"><div id="rpm2"></div></div><div class="drv"><div class="tyre" id="tyre2"><i></i><i></i><i></i><i></i></div><span class="tyreT" id="tyreT2"></span><button class="aid" id="aid2" title="Assistências (T)"></button><span class="lamps" id="lamps2"><b>TC</b><b>ESP</b><b>ABS</b></span></div></div>
+  <canvas class="cluster" id="cluster1"></canvas><canvas class="cluster" id="cluster2"></canvas>
   <canvas id="minimap" width="400" height="280"></canvas>
 </div>
 
@@ -368,6 +372,6 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=4.0"></script>
+<script type="module" src="js/main.js?v=4.1"></script>
 </body>
 </html>

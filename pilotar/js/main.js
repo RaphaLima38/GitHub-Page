@@ -1,11 +1,12 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.0';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.0';
-import { World, LADDER } from './render.js?v=4.0';
-import { Snd } from './audio.js?v=4.0';
-import { CARS, carById } from './cars.js?v=4.0';
-import { GRIP, coastY, riverX } from './cidade.js?v=4.0';
-import { Net } from './net.js?v=4.0';
-const VER = '4.0';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.1';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.1';
+import { World, LADDER } from './render.js?v=4.1';
+import { Snd } from './audio.js?v=4.1';
+import { CARS, carById } from './cars.js?v=4.1';
+import { GRIP, coastY, riverX } from './cidade.js?v=4.1';
+import { Net } from './net.js?v=4.1';
+import { Painel } from './painel.js?v=4.1';
+const VER = '4.1';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -517,6 +518,7 @@ function results(first) {
 }
 
 // ---------------------------------------------------------------- HUD e minimapa
+const PAINEL = [];
 function hud() {
   const sfx = $('speedFx'), c0 = state.cars && state.cars[0];   // vinheta leve em alta velocidade
   sfx.style.opacity = state.phase === 'menu' || state.two || !c0 ? 0 : (clamp((c0.speed - 46) / 30, 0, 1) * 0.75).toFixed(2);
@@ -527,8 +529,16 @@ function hud() {
     const r = cs[1], g = state.rem;
     $('rival').textContent = g.gone ? 'RIVAL SAIU' : `RIVAL · ${r.def.short} · ${Math.round(state.scores[1].total).toLocaleString('pt-BR')} pts · ${Math.round(Math.hypot(r.x - cs[0].x, r.y - cs[0].y))} m · ${Math.round(Net.rtt)} ms ${Net.direct ? 'direto' : 'via servidor'}`;
   }
+  const now0 = performance.now(), hdt = Math.min(0.1, (now0 - (hud.t || now0)) / 1000); hud.t = now0;
   cs.slice(0, state.online ? 1 : cs.length).forEach((c, i) => {
     const sc = state.scores[i], k = i + 1;
+    // painel de instrumentos do carro (some um pouco quando o carro passa atrás dele na tela)
+    const P = PAINEL[i] || (PAINEL[i] = new Painel($('cluster' + k)));
+    if (P.car !== c) { P.car = c; P.set(c.def); }
+    P.draw(c, hdt);
+    if (!(hud.v)) hud.v = world.camera.position.clone();
+    const v = hud.v.set(c.x, c.z || 0, c.y).project(world.camera), r = P.cv.getBoundingClientRect(), px = (v.x + 1) / 2 * innerWidth, py = (1 - v.y) / 2 * innerHeight;
+    P.cv.classList.toggle('dim', px > r.left - 30 && px < r.right + 30 && py > r.top - 40 && py < r.bottom + 10);
     $('spd' + k).textContent = Math.round(c.speed * 3.6);
     const ge = $('gear' + k), rb = $('rpm' + k);
     ge.textContent = c.gear === -1 ? 'R' : c.speed < 0.3 && !c.thr && !c.manual ? 'N' : c.gear;
@@ -1036,7 +1046,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.0.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.1.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1061,6 +1071,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v4.0');
+  console.info('PILOTAR v4.1');
   requestAnimationFrame(frame);
 })();
