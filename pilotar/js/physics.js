@@ -177,7 +177,7 @@ export class Car {
   constructor(id, x, y, h, spec = SPEC) {
     Object.assign(this, { id, x, y, h, s: spec });
     this.vx = 0; this.vy = 0; this.r = 0;              // velocidade no mundo e guinada
-    this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0;
+    this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0; this.pw = 1; this.toe = 0;   // (dano: força do motor que sobrou, direção puxando)
     this.ax = 0; this.ay = 0;                          // acelerações no corpo (filtradas) p/ carga e balanço
     this.gear = 1; this.rpm = 1000; this.spin = 0;     // spin = patinação das rodas de tração 0..1
     this.fwd = spec.drive === 'fwd'; this.awd = spec.drive === 'awd'; this.kF = 0; this.spinF = this.spinR = 0; this.wheelRoll = 0;
@@ -362,7 +362,7 @@ export class Car {
       if (p >= 1) this.sh = null;
     }
     const tf = this.turboStep(dt, rpm, u);
-    const Te = r => (u > 0 ? Math.min(u, tf) * tab(E.tq, r) : 0) - (1 - u) * fr(r) * (1 - this.msr);
+    const Te = r => (u > 0 ? Math.min(u, tf) * tab(E.tq, r) * this.pw : 0) - (1 - u) * fr(r) * (1 - this.msr);
     const rT = this.burn ? S.rpmHi - 700 : S.idle + this.thr * (E.launch - S.idle);               // giro em que a embreagem patina na saída
     if (sh) { T += Te(rpm) * f; I = f > 0.5 ? E.I : 0; }
     else if (rW < rT || g === 0) {        // embreagem patinando (saída/arrancada): segura o giro, passa o torque do motor
@@ -446,7 +446,7 @@ export class Car {
     // (em curva agarrada ela não mexe no volante, senão o carro "passa do ponto")
     const auto = clamp(vf, -0.7, 0.7) * this.assist * clamp(spd / 6, 0, 1) * clamp((vx + 1) / 2, 0, 1) * sm(0.02, 0.06, Math.abs(this.beta - Math.atan(S.b * Math.tan(this.delta) / L) * clamp(1 - vx / 15, 0, 1)));   // só quando a traseira escorrega além do normal da curva
     // o motorista vai até o batente; no contraesterço a roda ainda se alinha com o movimento (cáster) um pouco além
-    this.delta = clamp(clamp(this.steer * dmax, -S.steerMax, S.steerMax) + auto * (1 - Math.abs(this.steer) * 0.5), -0.75, 0.75);
+    this.delta = clamp(clamp(this.steer * dmax, -S.steerMax, S.steerMax) + auto * (1 - Math.abs(this.steer) * 0.5) + this.toe, -0.75, 0.75);
     const delta = this.delta;
     this.neutral = locked && !!S.nLim;                // na contagem: ponto morto, dá para acelerar parado
     // acelerador eletrônico: fecha em ~50 ms e abre em ~0,25 s (a central suaviza a entrada de torque, sem tranco)

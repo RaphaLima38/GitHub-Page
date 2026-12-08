@@ -56,6 +56,9 @@ export class Debris {
       Ii: new THREE.Vector3(12 / (m * (sy * sy + sz2 * sz2)), 12 / (m * (sx * sx + sz2 * sz2)), 12 / (m * (sx * sx + sy * sy))),
       r: Math.hypot(sx, sy, sz2) / 2, sleep: 0, hit: 0, gnd: 0, mu: o.mu ?? 0.6, e: o.e ?? 0.2, roll: o.roll ?? 1.5, kind: o.kind,
     };
+    if (o.v) b.v.set(o.v[0], o.v[2], o.v[1]);   // (peça que solta de um carro: sai com a velocidade dele, girando)
+    if (o.w) b.w.set(o.w[0], o.w[2], o.w[1]);
+    if (o.ign) { b.ign = o.ign; b.ignT = 0.5; }
     if (o.pv) {   // pancada: o ponto p sai com a velocidade pv (impulso pela massa efetiva do ponto)
       R.set(o.p[0] - cm.x, o.p[2] - cm.y, o.p[1] - cm.z); N.set(o.pv[0], o.pv[2], o.pv[1]); const sp = N.length(); N.divideScalar(sp || 1);
       const kn = 1 / m + N.dot(T1.crossVectors(this.invI(b, T1.crossVectors(R, N)), R)), j = sp / kn;
@@ -93,9 +96,9 @@ export class Debris {
   step(dt, cars) {
     if (!dt) return;
     for (const b of this.list) {
-      b.hit -= dt;
+      b.hit -= dt; b.ignT -= dt;
       let touched = false;
-      for (const c of cars) if (c && Math.abs(c.x - b.x.x) < b.r + 3.5 && Math.abs(c.y - b.x.z) < b.r + 3.5 && Math.abs((c.z || 0) - b.x.y) < b.r + 3) touched = this.carHit(b, c) || touched;
+      for (const c of cars) if (c && !(c === b.ign && b.ignT > 0) && Math.abs(c.x - b.x.x) < b.r + 3.5 && Math.abs(c.y - b.x.z) < b.r + 3.5 && Math.abs((c.z || 0) - b.x.y) < b.r + 3) touched = this.carHit(b, c) || touched;
       if (b.sleep > 1 && !touched) continue;
       for (let i = 0; i < b.cp.length; i++) { R.copy(b.cp[i]).applyQuaternion(b.q).add(b.x); b.gh[i] = this.ground(R.x, R.z, R.y + 1); }
       const n = 3, h = dt / n; let land = 0, lx = 0, lz = 0;
