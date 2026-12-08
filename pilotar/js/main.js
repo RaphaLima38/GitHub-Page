@@ -1,13 +1,14 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.4';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.4';
-import { World, LADDER } from './render.js?v=4.4';
-import { Snd } from './audio.js?v=4.4';
-import { CARS, carById } from './cars.js?v=4.4';
-import { GRIP, coastY, riverX } from './cidade.js?v=4.4';
-import { Net } from './net.js?v=4.4';
-import { Painel } from './painel.js?v=4.4';
-import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.4';
-const VER = '4.4';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.5';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.5';
+import { World, LADDER } from './render.js?v=4.5';
+import { Snd } from './audio.js?v=4.5';
+import { CARS, carById } from './cars.js?v=4.5';
+import { GRIP, coastY, riverX } from './cidade.js?v=4.5';
+import { Net } from './net.js?v=4.5';
+import { Painel } from './painel.js?v=4.5';
+import { FINISH } from './gfx.js?v=4.5';
+import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.5';
+const VER = '4.5';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -17,7 +18,7 @@ const store = { get: (k, d) => { try { const v = localStorage.getItem('pilotar2_
 
 // ---------------------------------------------------------------- opções
 const opt = { track: store.get('track', 'serra'), mode: store.get('mode', 'drift'), phys: store.get('phys', 'drift'), assist: store.get('assist', 'media'), quality: store.get('quality', MOBILE ? 'baixo' : 'alto'), sound: store.get('sound', true),
-  car: store.get('car', 'gt3rs'), car2: store.get('car2', 'gt3rs'), paints: store.get('paints', {}), cam: store.get('cam', 'normal'), vol: Object.assign({ master: 1, music: 0.7, engine: 1, fx: 1 }, store.get('vol', {})) };
+  car: store.get('car', 'gt3rs'), car2: store.get('car2', 'gt3rs'), paints: store.get('paints', {}), custom: store.get('custom', {}), fin: store.get('fin', {}), cam: store.get('cam', 'normal'), vol: Object.assign({ master: 1, music: 0.7, engine: 1, fx: 1 }, store.get('vol', {})) };
 const ASSIST = { forte: 0.85, media: 0.6, desligada: 0.15 };
 // assistências (por tipo de pneu: no modo drift o padrão é sem controle de tração), pneus na largada e desgaste
 const aidOf = phys => store.get('aid_' + phys, phys === 'drift' ? 'drift' : 'esporte');
@@ -214,7 +215,7 @@ function start(fromNet) {
   const rdef = on ? carDef(state.peer.car) : null;
   const defs = two ? [carById(opt.car), carById(opt.car2)] : on ? [carById(opt.car), rdef] : [carById(opt.car)];
   const p1 = paintIdx(defs[0]), paints = [paintOf(defs[0]), two && (defs[1].id === defs[0].id ? paintOf(defs[1], p1 === 1 ? 0 : 1) : paintOf(defs[1]))];
-  if (on) paints[1] = paintOf(rdef, Math.min(state.peer.paint || 0, rdef.paints.length - 1));
+  if (on) paints[1] = state.peer.col || paintOf(rdef, Math.min(state.peer.paint || 0, rdef.paints.length - 1));
   Snd.setCars(defs); Snd.music(mode === 'tempo' ? 'volta' : 'drift');
   state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], carSpec(d)); c.def = d; c.assist = ASSIST[opt.assist];
     c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.manual = opt.box === 'manual'; c.warm(opt.tt === 'ideal'); if (T.ground) { c.ground = T.ground; c.settle(sp[i][3] || 0); } return c; });
@@ -847,13 +848,17 @@ function menuKey(e) {
 }
 function syncMain() {
   const d = carById(opt.car);
-  $('mainCar').textContent = `${d.name} · ${d.paints[opt.paints[d.id] || 0][0]}`;
+  $('mainCar').textContent = `${d.name} · ${paintName(d)}`;
   $('mainPlay').textContent = `${MODES[opt.mode]} · ${trackNames[opt.track] || ''}`;
 }
 
 // ---------------------------------------------------------------- garagem
-const paintIdx = d => Math.min(opt.paints[d.id] || 0, d.paints.length - 1);
-const paintOf = (d, i = paintIdx(d)) => d.paints[i][1];
+// pintura: uma das cores de fábrica (índice) ou a personalizada (-1, cor livre), com o acabamento escolhido
+const paintIdx = d => { const v = opt.paints[d.id] || 0; return v === -1 ? -1 : Math.min(v, d.paints.length - 1); };
+const paintOf = (d, i = paintIdx(d)) => ({ c: i === -1 ? (opt.custom[d.id] || '#2f6fd6') : d.paints[i][1], f: opt.fin[d.id] || null });
+const paintName = d => { const i = paintIdx(d), f = FINISH[opt.fin[d.id]]; return (i === -1 ? 'Personalizada ' + (opt.custom[d.id] || '#2f6fd6') : d.paints[i][0]) + (f ? ' · ' + f[0].toLowerCase() : ''); };
+const PAL = ['#f4f4f2', '#c9ccd0', '#8a8f96', '#4a4e55', '#16171a', '#e3c79a', '#7a5233', '#b0121b', '#e8361f', '#ff7a1a', '#f2c200', '#d9e021', '#6fbf2a', '#1e7a3c', '#1f9e8f', '#2ec4e6', '#2f6fd6', '#16307a', '#5a2ca0', '#b23aa8', '#ff5c9a', '#8c1d3a', '#c4b28a', '#3d4a2c'];
+const okCol = c => typeof c === 'number' ? c : typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null;
 function garageShow() { const d = CARS[ui.gi]; world.showCar(d, paintOf(d)); garageFill(); }
 function garageFill() {
   const d = CARS[ui.gi], pi = paintIdx(d);
@@ -863,9 +868,17 @@ function garageFill() {
   $('gTag').textContent = d.tag;
   $('gBars').innerHTML = Object.entries(d.bars).map(([k, v]) => `<div>${k}<i style="--v:${Math.round(v * 100)}%"></i></div>`).join('');
   $('gSheet').innerHTML = d.sheet.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
-  $('gPaints').innerHTML = d.paints.map(([n, c, sw], i) => `<button class="sw${i === pi ? ' sel' : ''}" data-i="${i}" title="${n}" aria-label="${n}" style="background:${sw || '#' + c.toString(16).padStart(6, '0')}"></button>`).join('');
+  const css = c => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c;
+  $('gPaints').innerHTML = d.paints.map(([n, c, sw], i) => `<button class="sw${i === pi ? ' sel' : ''}" data-i="${i}" title="${n}" aria-label="${n}" style="background:${sw || css(c)}"></button>`).join('')
+    + `<button class="sw cus${pi === -1 ? ' sel' : ''}" data-i="-1" title="Cor personalizada" aria-label="Cor personalizada"></button>`;
   $('gPaints').querySelectorAll('.sw').forEach(b => b.onclick = () => setPaint(+b.dataset.i));
-  $('gPaint').textContent = d.paints[pi][0];
+  $('gPaint').textContent = paintName(d);
+  const cc = opt.custom[d.id] || '#2f6fd6'; $('gCust').hidden = pi !== -1; $('gColor').value = cc;
+  $('gPal').innerHTML = PAL.map(c => `<button class="sw${c === cc ? ' sel' : ''}" data-c="${c}" title="${c}" aria-label="${c}" style="background:${c}"></button>`).join('');
+  $('gPal').querySelectorAll('.sw').forEach(b => b.onclick = () => setCustom(b.dataset.c));
+  const fi = opt.fin[d.id] || '';
+  $('gFin').innerHTML = [['', 'Original'], ...Object.entries(FINISH).map(([k, v]) => [k, v[0]])].map(([k, n]) => `<button data-f="${k}" class="${k === fi ? 'sel' : ''}">${n}</button>`).join('');
+  $('gFin').querySelectorAll('button').forEach(b => b.onclick = () => { if (b.dataset.f) opt.fin[d.id] = b.dataset.f; else delete opt.fin[d.id]; store.set('fin', opt.fin); paintChanged(d); });
   const ti = tireOf(d), tn = id => id === 'orig' ? `Original (${TIRES[d.spec.tire].name})` : TIRES[id].name;
   $('gTire').textContent = ti === 'orig' ? `original de fábrica (${TIRES[d.spec.tire].name.toLowerCase()})` : TIRES[ti].txt;
   $('gTires').innerHTML = TIRE_ORDER.map(id => `<button data-t="${id}" class="${id === ti ? 'sel' : ''}">${tn(id)}</button>`).join('');
@@ -877,12 +890,16 @@ function garageFill() {
   $('gPick').textContent = d.id === opt.car ? 'SELECIONADO ✓' : 'SELECIONAR';
 }
 function garageStep(d) { ui.gi = (ui.gi + d + CARS.length) % CARS.length; garageShow(); }
-function paintStep(d) { const c = CARS[ui.gi]; setPaint((paintIdx(c) + d + c.paints.length) % c.paints.length); }
-function setPaint(i) {
-  const d = CARS[ui.gi]; opt.paints[d.id] = i; store.set('paints', opt.paints);
+function paintStep(d) { const c = CARS[ui.gi], n = c.paints.length + 1, i = paintIdx(c), j = ((i === -1 ? n - 1 : i) + d + n) % n; setPaint(j === n - 1 ? -1 : j); }
+function setPaint(i) { const d = CARS[ui.gi]; opt.paints[d.id] = i; store.set('paints', opt.paints); paintChanged(d); }
+function setCustom(c) { const d = CARS[ui.gi]; opt.custom[d.id] = c; opt.paints[d.id] = -1; store.set('custom', opt.custom); store.set('paints', opt.paints); paintChanged(d); }
+let paintT = 0;
+function paintChanged(d) {
   world.showCar(d, paintOf(d)); garageFill();
-  if (d.id === opt.car) { demoStart(); hello(); }
+  if (d.id === opt.car) { clearTimeout(paintT); paintT = setTimeout(() => { demoStart(); hello(); }, 250); }
 }
+$('gColor').oninput = e => { const d = CARS[ui.gi]; opt.custom[d.id] = e.target.value; opt.paints[d.id] = -1; world.showCar(d, paintOf(d)); $('gPaint').textContent = paintName(d); };
+$('gColor').onchange = e => setCustom(e.target.value);
 $('gPrev').onclick = () => garageStep(-1); $('gNext').onclick = () => garageStep(1);
 $('gPick').onclick = () => { const d = CARS[ui.gi], changed = d.id !== opt.car; opt.car = d.id; store.set('car', d.id); if (changed) demoStart(); hello(); go('main'); };
 { // arrastar para girar o carro
@@ -973,7 +990,7 @@ const pick = (attr, key, val, rebuild) => document.querySelectorAll(`[data-${att
 });
 pick('hour', 'hour', v => v, true); pick('traffic', 'traffic', v => v === '1', true); pick('weather', 'weather', v => v, true); pick('omode', 'omode', v => v, false);
 function onStatus(t, k = '') { const el = $('onStatus'); el.textContent = t || 'Crie uma sala e passe o código, ou digite o código de quem criou.'; el.className = 'onStatus ' + k; }
-const hello = () => Net.send({ t: 'hello', car: opt.car, paint: paintIdx(carById(opt.car)), ver: VER });
+const hello = () => Net.send({ t: 'hello', car: opt.car, paint: Math.max(0, paintIdx(carById(opt.car))), col: paintOf(carById(opt.car)), ver: VER });
 $('onCreate').onclick = () => { Net.create(); syncModes(); };
 $('onJoin').onclick = () => { Net.join($('onCode').value); syncModes(); };
 $('onLeave').onclick = () => { Net.leave(); state.peer = null; state.netCfg = null; syncModes(); };
@@ -983,7 +1000,7 @@ Net.on.open = () => { hello(); syncModes(); };
 Net.on.close = () => { state.peer = null; if (state.online && state.rem) hideRemote(state.phase === 'race' || state.phase === 'count' ? 'CONEXÃO PERDIDA' : ''); syncModes(); };
 Net.on.message = m => {
   if (m.t === 'hello') {
-    const first = !state.peer; state.peer = { car: carDef(m.car).id, paint: m.paint | 0 };
+    const first = !state.peer; state.peer = { car: carDef(m.car).id, paint: m.paint | 0, col: m.col && okCol(m.col.c) != null ? { c: okCol(m.col.c), f: FINISH[m.col.f] ? m.col.f : null } : null };
     if (m.ver !== VER) onStatus(`Versões diferentes (você ${VER}, o outro ${m.ver}). Atualizem a página (Ctrl+F5).`, 'err');
     else if (first) onStatus(Net.host ? `${carDef(m.car).name} entrou na sala ${Net.code}. É só acelerar!` : `Na sala ${Net.code}. Esperando a largada…`, 'ok');
     if (first) hello();
@@ -1127,7 +1144,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.4.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.5.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1152,6 +1169,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   adminSync(); buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v4.4');
+  console.info('PILOTAR v4.5');
   requestAnimationFrame(frame);
 })();

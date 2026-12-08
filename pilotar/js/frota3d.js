@@ -1,22 +1,28 @@
 // PILOTAR — frota em 3D: carrega os 10 carros comuns, desenha o trânsito em lotes e monta o carro da garagem.
 import * as THREE from 'three';
-import { FROTA, FIDX } from './frota.js?v=4.4';
+import { FROTA, FIDX } from './frota.js?v=4.5';
 
 // ---------------------------------------------------------------- carregar
 // pintura: o atlas tem a lata em cinza e a máscara (onde é pintura) no canal R do mapa de rugosidade; a cor vem da
 // cor do material (carro da garagem) ou da cor de cada carro no lote (trânsito)
-export function maskPaint(m) {
-  m.userData.mask = true;
+// A textura da lata é um cinza escuro (média ~0,4): só a usamos como detalhe (sombras, frisos), normalizada, para a
+// cor escolhida aparecer de verdade (antes o branco virava cinza e as cores ficavam barrentas). Na área pintada,
+// brilho e metal vêm do acabamento (paintRM = rugosidade, metal), e não do mapa.
+export function maskPaint(m, rm = [0.34, 0.2]) {
+  m.userData.mask = true; const U = m.userData.prm = { value: new THREE.Vector2(rm[0], rm[1]) };
   m.onBeforeCompile = s => {
-    s.fragmentShader = s.fragmentShader
+    s.uniforms.paintRM = U;
+    s.fragmentShader = 'uniform vec2 paintRM;\n' + s.fragmentShader
       .replace('#include <map_fragment>', `float paintK = texture2D( roughnessMap, vRoughnessMapUv ).r;
         vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-        diffuseColor.rgb = mix( sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * diffuseColor.rgb, paintK );`)
+        diffuseColor.rgb = mix( sampledDiffuseColor.rgb, diffuseColor.rgb * min( sampledDiffuseColor.rgb * 2.1, vec3( 1.0 ) ), paintK );`)
       .replace('#include <color_fragment>', `#if defined( USE_COLOR )
         diffuseColor.rgb *= mix( vec3( 1.0 ), vColor, paintK );
-        #endif`);
+        #endif`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix( roughnessFactor, paintRM.x, paintK );')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix( metalnessFactor, paintRM.y, paintK );');
   };
-  m.customProgramCacheKey = () => 'frota-pintura';
+  m.customProgramCacheKey = () => 'frota-pintura2';
   return m;
 }
 const toFloat = (geo, M) => {
