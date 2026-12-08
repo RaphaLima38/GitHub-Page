@@ -1,5 +1,5 @@
-import { buildCity } from './cidade.js?v=4.6';
-import { buildHighway } from './estrada.js?v=4.6';
+import { buildCity } from './cidade.js?v=4.7';
+import { buildHighway } from './estrada.js?v=4.7';
 // Pistas: cada uma é uma linha central (fechada) com largura de pista, área de escape e muro.
 // O pátio é uma arena livre com muros e cones. Tudo em metros; x para a direita, y para baixo.
 

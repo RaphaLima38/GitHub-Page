@@ -5,9 +5,9 @@
 
 import fs from 'fs';
 const J = new URL('../js/', import.meta.url).href;
-const { buildCity, lightOf } = await import(J + 'cidade.js?v=4.6');
-const IA = await import(J + 'ia.js?v=4.6');
-const { fleetDefs } = await import(J + 'frota.js?v=4.6');
+const { buildCity, lightOf } = await import(J + 'cidade.js?v=4.7');
+const IA = await import(J + 'ia.js?v=4.7');
+const { fleetDefs } = await import(J + 'frota.js?v=4.7');
 const glb = fs.readFileSync(new URL('../assets/frota.glb', import.meta.url)), jl = glb.readUInt32LE(12);
 const meta = JSON.parse(glb.subarray(20, 20 + jl).toString()).asset.extras;
 const SEC = +(process.argv[2] || 120), KO = process.argv[3] ? JSON.parse(process.argv[3]) : {};
