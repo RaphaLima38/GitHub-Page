@@ -530,19 +530,19 @@ class EngineProcessor extends AudioWorkletProcessor {
       main: [2.0, 450, -0.3, 2400], chamber: [0.2, 450, 0.3, 2000], tail: [0.2, 400, -0.4, 3200], muff: [700, 1600, 0.12],
       box: [[900, 1.6], [2400, 2.4]], inGain: 0.6, limit: 6500, idle: [850, 2000], lumpyIdle: 0.2, cov: 0.06,
       imb: { amp: [1, 0.78, 1.18], deg: [0, 4, -3] }, prBase: 8, prTime: 0.00025, turb: 0.35, rad: 2.4,
-      peq: [[150, 0.7, -6, 'ls'], [550, 1.4, 8, 'pk'], [1700, 1.8, 6, 'pk'], [4500, 0.7, -6, 'hs']], valveF: 6000, gain: 0.495 }),
+      peq: [[150, 0.7, -6, 'ls'], [550, 1.4, 8, 'pk'], [1700, 1.8, 6, 'pk'], [4500, 0.7, -6, 'hs']], valveF: 6000, gain: 0.446 }),
     // Hatch 1.6 moderno: quase não se ouve; um zumbido liso e redondo ("ummm") que sobe com a admissão
     trf_hatch: P({ cyl: 4, bank: [0, 1, 0, 1], primary: [0.5, 0.53, 0.51, 0.54], main: [2.8, 450, -0.28, 1800],
       chamber: [0.4, 450, 0.45, 1200], tail: [0.25, 400, -0.4, 2200], muff: [400, 850, 0.07],
       box: [[480, 1.2], [1300, 1.8]], inLp: 2600, inGain: 1.4, limit: 6500, idle: [750, 1900], lumpyIdle: 0.02, cov: 0.02,
-      prBase: 11, prTime: 0.0003, turb: 0.2, rad: 1.4, peq: [[220, 1.2, 6, 'pk'], [1000, 0.7, -10, 'hs']], mech: [0.15, 0.2], gain: 0.286 }),
+      prBase: 11, prTime: 0.0003, turb: 0.2, rad: 1.4, peq: [[220, 1.2, 6, 'pk'], [1000, 0.7, -10, 'hs']], mech: [0.15, 0.2], gain: 0.277 }),
     // Cupê 2.0 dos anos 90 com escape esportivo reto: alto, áspero e metálico ("aaah"), coletor 4-1 e estalos ao tirar o pé
     trf_cupe: P({ cyl: 4, bank: [0, 0, 0, 0], primary: [0.62, 0.64, 0.63, 0.65], banks: [[0.55, -0.2, 3000], [0.55, -0.2, 3000]],
       main: [2.2, 450, -0.22, 3000], chamber: [0.15, 450, 0.2, 2600], tail: [0.32, 400, -0.35, 3400], muff: [1400, 3200, 0.22], bypMix: 0.9,
       box: [[650, 1.3], [1800, 2.2]], inLp: 5000, inGain: 0.5, inRpm: [3000, 7000], limit: 7000, idle: [800, 2200], lumpyIdle: 0.06,
       imb: { amp: [1, 0.95, 1.05, 0.97], deg: [0, 1, -1, 0.5] }, prBase: 5.5, prTime: 0.0002, turb: 0.7, rad: 3.2,
       rasp: { f: [1800, 1.1], hp: 900, att: 0.05, rel: 0.002, g: 1.3, base: 0.25, rpm: [3000, 7000] },
-      peq: [[200, 0.7, -4, 'ls'], [900, 1.4, 6, 'pk'], [2300, 1.6, 8, 'pk']], afterfire: 0.01, popScale: 0.45, valveF: 5200, gain: 0.684 }),
+      peq: [[200, 0.7, -4, 'ls'], [900, 1.4, 6, 'pk'], [2300, 1.6, 8, 'pk']], afterfire: 0.01, popScale: 0.45, valveF: 5200, gain: 0.846 }),
     // Sedã 4.1 de 6 em linha, antigo: ordem 1-5-3-6-2-4, escape único comprido, carburador: um "vrooom" grave,
     // macio e redondo, girando baixo, com a lenta um pouco ondulada
     trf_seda: P({ cyl: 6, bank: [0, 1, 0, 1, 0, 1], primary: [0.62, 0.7, 0.66, 0.74, 0.6, 0.68], primG: -0.4, primLp: [2400, 80],
@@ -550,7 +550,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       tail: [0.35, 400, -0.4, 1800], muff: [360, 900, 0.07], box: [[300, 1], [800, 1.4]], inLp: 2000, inGain: 0.7, inRpm: [2000, 4800],
       limit: 4800, idle: [650, 1600], lumpyIdle: 0.12, cov: 0.05, imb: { amp: [1, 0.96, 1.04, 0.97, 1.03, 0.98], deg: [0, 2, -1, 1, -2, 1] },
       prBase: 12, prTime: 0.0004, turb: 0.25, rad: 1.2, peq: [[190, 1.4, 5, 'pk'], [520, 1.3, 7, 'pk'], [2000, 0.7, -7, 'hs']],
-      mech: [0.5, 0.6], blockF: 800, gain: 0.556 }),
+      mech: [0.5, 0.6], blockF: 800, gain: 0.537 }),
     // Perua 1.8 8V cansada: tucho batendo alto ("tic-tic-tic"), ronco oco de carroceria grande, escape vazando (chiado
     // a cada pulso) e funcionamento meio irregular
     trf_perua: P({ cyl: 4, bank: [0, 1, 1, 0], primary: [0.46, 0.5, 0.48, 0.52], main: [2.8, 450, -0.3, 1900],
@@ -558,13 +558,13 @@ class EngineProcessor extends AudioWorkletProcessor {
       box: [[560, 1.2], [1600, 2]], inLp: 3500, inGain: 0.5, limit: 6200, idle: [750, 1900], lumpyIdle: 0.14, cov: 0.1,
       imb: { amp: [1, 0.86, 1.12, 0.92], deg: [0, 3, -2, 2] }, prBase: 9, prTime: 0.00032, turb: 0.6, rad: 2,
       rasp: { f: [3000, 1.5], hp: 1800, att: 0.1, rel: 0.004, g: 0.6, base: 0.6, rpm: [600, 3000] },
-      peq: [[180, 2, 9, 'pk'], [700, 1.5, 6, 'pk'], [2500, 0.7, -4, 'hs']], mech: [3.2, 1.2], valveF: 3800, gain: 0.496 }),
+      peq: [[180, 2, 9, 'pk'], [700, 1.5, 6, 'pk'], [2500, 0.7, -4, 'hs']], mech: [3.2, 1.2], valveF: 3800, gain: 0.5 }),
     // Minivan 2.4 automática: motor quase mudo ("mmm") e o zumbido fino da correia e do câmbio automático
     trf_minivan: P({ cyl: 4, bank: [0, 1, 0, 1], primary: [0.52, 0.56, 0.54, 0.58], main: [3.4, 450, -0.3, 1400],
       chamber: [0.5, 450, 0.5, 900], tail: [0.22, 400, -0.4, 1800], muff: [300, 600, 0.05],
       box: [[380, 1], [1000, 1.4]], inLp: 2000, inGain: 0.5, limit: 6200, idle: [700, 1800], lumpyIdle: 0.02, cov: 0.02,
       prBase: 14, prTime: 0.0004, turb: 0.1, rad: 1.0, peq: [[110, 1, 6, 'pk'], [600, 0.7, -12, 'hs']], mech: [0.1, 0.15],
-      whine: { ord: 11, g: 0.006 }, shift: AUTO, gain: 0.336 }),
+      whine: { ord: 11, g: 0.006 }, shift: AUTO, gain: 0.338 }),
     // Jipe 2.8 diesel aspirado: sem borboleta (sopra forte mesmo em lenta), o estalo metálico do diesel em cada
     // combustão ("tec-tec-tec"), giro baixo, escape curto na lateral
     trf_jipe: P({ cyl: 4, bank: [0, 1, 1, 0], primary: [0.55, 0.6, 0.57, 0.62], banks: [[0.5, -0.3, 1600], [0.54, -0.3, 1500]], bankD: 0.0002,
@@ -572,7 +572,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       box: [[220, 1], [600, 1.3]], inLp: 1500, inGain: 0.6, inRpm: [1500, 4200], limit: 4200, idle: [750, 1500], lumpyIdle: 0.05, cov: 0.05,
       aBase: 0.75, imb: { amp: [1, 0.9, 1.1, 0.95], deg: [0, 2, -2, 1] }, prBase: 14, prTime: 0.0004, turb: 0.35, rad: 1.2,
       knock: { f: [[1300, 1.3, 1], [2800, 2, 0.4], [4800, 3, 0.12]], dec: 0.0025, base: 0.45, g: 1.6 }, mech: [1.2, 3], blockF: 700, idleBoost: 0.2,
-      peq: [[90, 0.7, 4, 'ls'], [300, 1.2, 5, 'pk']], gain: 0.724 }),
+      peq: [[90, 0.7, 4, 'ls'], [300, 1.2, 5, 'pk']], gain: 0.702 }),
     // Picape grande 5.0 V8 com comando bravo: virabrequim em cruz (ordem 1-8-4-3-6-5-7-2), pulsos desiguais em cada
     // bancada e lados com caminhos diferentes: o "borbulho" grave e marcado de V8, com a lenta galopando
     trf_picape: P({ cyl: 8, bank: [0, 1, 1, 0, 1, 0, 0, 1], primary: [0.72, 0.8, 0.76, 0.7, 0.84, 0.74, 0.78, 0.82], primG: -0.38, primLp: [2600, 60],
@@ -580,13 +580,13 @@ class EngineProcessor extends AudioWorkletProcessor {
       tail: [0.32, 400, -0.4, 1900], muff: [380, 1000, 0.08], box: [[240, 1], [650, 1.3]], inLp: 1500, inGain: 0.5, inRpm: [2500, 5600],
       limit: 5600, idle: [600, 1600], lumpyIdle: 0.22, cov: 0.08, imb: { amp: [1, 1.16, 0.84, 1.1, 0.9, 1.18, 0.82, 1.04], deg: [0, 3, -3, 2, -2, 3, -3, 0] },
       prBase: 11, prTime: 0.00035, turb: 0.3, rad: 1.1, peq: [[100, 1, 8, 'pk'], [330, 1.3, 5, 'pk'], [1300, 0.7, -9, 'hs']],
-      mech: [0.3, 0.8], blockF: 650, shift: AUTO, gain: 0.607 }),
+      mech: [0.3, 0.8], blockF: 650, shift: AUTO, gain: 0.62 }),
     // SUV 3.5 V6 24V: seis cilindros lisos e encorpados; em giro alto aparece o ronco da admissão do V6
     trf_suv: P({ cyl: 6, bank: [0, 1, 0, 1, 0, 1], primary: [0.45, 0.47, 0.46, 0.48, 0.45, 0.47], primLp: [3000, 60],
       banks: [[0.7, -0.25, 2400], [0.7, -0.25, 2400]], main: [3.6, 450, -0.3, 1500], chamber: [0.5, 450, 0.5, 1100],
       tail: [0.2, 400, -0.4, 2200], muff: [480, 1400, 0.1], box: [[400, 1.1], [1100, 1.5]], inLp: 3000, inGain: 1.3, inRpm: [3500, 6300],
       limit: 6300, idle: [650, 1800], lumpyIdle: 0.03, cov: 0.04, prBase: 10, prTime: 0.0003, turb: 0.4, rad: 1.4,
-      peq: [[100, 0.7, 3, 'ls'], [2500, 0.7, -5, 'hs']], mech: [1, 1], shift: AUTO, gain: 0.788 }),
+      peq: [[100, 0.7, 3, 'ls'], [2500, 0.7, -5, 'hs']], mech: [1, 1], shift: AUTO, gain: 0.793 }),
     // Esportivo 1.3 de dois rotores (motor rotativo, Wankel): sem válvulas; as janelas de escape abrem de uma vez e
     // cada pulso sai seco e áspero (o "brap"), lenta engasgada, zumbido agudo em cima e estalos ao tirar o pé
     trf_esportivo: P({ cyl: 4, bank: [0, 1, 0, 1], primary: [0.3, 0.3, 0.31, 0.31], primG: -0.3, primLp: [3800, 60],
@@ -597,8 +597,17 @@ class EngineProcessor extends AudioWorkletProcessor {
       prBase: 3, prTime: 0.00012, turb: 1.2, rad: 3.4, mech: [0, 0.3],
       rasp: { f: [2200, 0.9], hp: 1200, att: 0.08, rel: 0.003, g: 0.7, base: 0.3, rpm: [2500, 8000] },
       peq: [[1300, 1.4, 6, 'pk'], [3000, 1.6, 5, 'pk']],
-      shift: { dur: 0.22, depth: 0.9, manual: true, pop: false }, afterfire: 0.012, popScale: 0.35, gain: 0.71 }),
+      shift: { dur: 0.22, depth: 0.9, manual: true, pop: false }, afterfire: 0.012, popScale: 0.35, gain: 0.91 }),
   });
+  // Ajuste fino contra gravações reais (Freesound: V8 de picape, seis em linha, diesel, V6, 4 cilindros e rotativo):
+  // em cada motor, só 5 botões foram mexidos para chegar perto do som de verdade sem perder o timbre próprio:
+  // agudos acima de 1,2 kHz (dB), ruído do gás passando no escape, variação entre combustões, aspereza do pulso e corte final
+  const AJ = {compacto:  [-3.98,  0.71,  2.18,  0.7,  5900],  hatch:  [2.89,  1.07,  2.34,  2.29,  4515],  cupe:  [-3.46,  0.27,  1.84,  0.5,  5411],  seda:  [-3.59,  0.63,  2.35,  1.06,  6524],  perua:  [-1.42,  0.7,  2.27,  2.42,  4266],  minivan:  [4.08,  1.82,  2.5,  2.94,  4417],  jipe:  [-2.88,  0.3,  1.8,  0.68,  5983],  picape:  [-8.35,  2.0,  2.35,  3,  6609],  suv:  [-6.53,  0.94,  2.5,  0.5,  5014],  esportivo:  [-3.46,  0.27,  1.84,  0.5,  5411]};
+  for (const [k, [hs, flow, cv, tb, lp]] of Object.entries(AJ)) {
+    const b = PROFILES['trf_' + k];
+    PROFILES['trf_' + k] = { ...b, peq: [...(b.peq || []), [1200, 0.7, hs, 'hs']], cov: (b.cov ?? 0.05) * cv, lumpyIdle: b.lumpyIdle * cv, turb: b.turb * tb, outLp: lp,
+      rasp: b.rasp ? { ...b.rasp, g: b.rasp.g * flow + 0.001 } : { f: [1500, 0.6], hp: 300, att: 0.05, rel: 0.003, g: flow, base: 0.5, rpm: [0, 1] } };
+  }
 }
 registerProcessor('boxer-six', EngineProcessor);
 
