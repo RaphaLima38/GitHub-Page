@@ -162,17 +162,19 @@ export function contactShadow(w, l, opacity) {
 // - chão e asfalto: o tom varia devagar pelo mundo (some a repetição da textura); na chuva, poças lisas e escuras
 //   que espelham o céu, os postes e os faróis; à noite, a luz de todos os postes (ver LampSystem);
 // - prédios, muros, troncos: escurecem perto do chão (a luz do céu chega menos rente ao solo).
-export function sceneryPatch(mat, { flat, wet, scale = 45, amt = 0.12, full = true, lamps = null, hl = null }) {
-  if (mat.userData.gfx) return; mat.userData.gfx = true;
+export function sceneryPatch(mat, { flat, wet, scale = 45, amt = 0.12, full = true, lamps = null, hl = null, cut = null }) {
+  if (mat.userData.gfx) return; mat.userData.gfx = true; if (!mat.userData.cut) cut = null;
   const puddle = full && wet && flat && mat.roughness < 0.5, lit = flat && lamps, beam = flat && hl, kg = lit || beam ? albedoGain(mat) : 1;
   mat.onBeforeCompile = sh => {
     sh.uniforms.tGN = { value: noiseTex() };
     if (lit) { Object.assign(sh.uniforms, lamps.U); sh.defines = { ...sh.defines, GFX_LAMPS: '', GFX_K: lamps.K }; }
     if (beam) Object.assign(sh.uniforms, hl);
+    if (cut) Object.assign(sh.uniforms, cut);
     if (lit || beam) sh.defines = { ...sh.defines, GFX_KG: kg.toFixed(3) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 gw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n gw = instanceMatrix * gw;\n#endif\n vWp = (modelMatrix * gw).xyz; }');
-    let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform sampler2D tGN;\n' + (lit ? LAMP_PARS : '') + (beam ? HL_PARS : ''));
+    let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform sampler2D tGN;\n' + (lit ? LAMP_PARS : '') + (beam ? HL_PARS : '') + (cut ? CUT_PARS : ''));
+    if (cut) f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + CUT_FRAG);
     if (flat && full) {
       f = f.replace('#include <map_fragment>', `#include <map_fragment>\n{ vec4 gn = texture2D(tGN, vWp.xz / ${scale.toFixed(1)}); diffuseColor.rgb *= 1.0 + ${amt.toFixed(3)} * (gn.r - 0.5) * 2.0 + ${(amt * 0.5).toFixed(3)} * (gn.b - 0.5); }`);
       // poça: a água enche os vãos da brita (superfície lisa, sem o relevo) e fica mais escura e brilhante
@@ -183,7 +185,7 @@ export function sceneryPatch(mat, { flat, wet, scale = 45, amt = 0.12, full = tr
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + (lit ? LAMP_FRAG : '') + (beam ? HL_FRAG : ''));
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'gfx' + (flat ? 1 : 0) + (puddle ? 1 : 0) + (full ? 1 : 0) + (lit ? 'L' + lamps.K : '') + (beam ? 'H' : '') + kg.toFixed(2) + scale + amt;
+  mat.customProgramCacheKey = () => 'gfx' + (cut ? 'C' : '') + (flat ? 1 : 0) + (puddle ? 1 : 0) + (full ? 1 : 0) + (lit ? 'L' + lamps.K : '') + (beam ? 'H' : '') + kg.toFixed(2) + scale + amt;
   mat.needsUpdate = true;
 }
 // O asfalto do jogo à noite é bem mais escuro que o de verdade (deixa a noite escura sem apagar o resto). Para a luz
@@ -209,15 +211,17 @@ function spotKG() {
 }
 // passa o remendo em tudo do cenário que já está na cena (carros entram depois e ficam de fora)
 const BB = new THREE.Box3();
-export function patchScenery(scene, wet, { full = true, lamps = null, hl = null } = {}) {
+export function patchScenery(scene, wet, { full = true, lamps = null, hl = null, cut = null, deckLamps = null } = {}) {
   scene.traverse(o => {
     if (!o.isMesh || !o.material) return;
     for (const m of [].concat(o.material)) {
       if (!m.isMeshStandardMaterial || m.transparent || m.roughness < 0.2 || m.userData.gfx) continue;   // água e vidro ficam de fora
       const flat = !o.isInstancedMesh && (o.userData.ground || (BB.setFromObject(o), BB.max.y - BB.min.y < 0.25));
-      if (!flat && (!full || !o.castShadow || m.metalness > 0.5)) continue;   // detalhes soltos (placas, luminárias) e metal ficam como estão
-      if (flat && !full && !lamps && !hl) continue;
-      sceneryPatch(m, { flat, wet, full, lamps, hl, scale: o.userData.ground ? 70 : 45, amt: o.userData.ground ? 0.14 : 0.06 });
+      // pista de viaduto/ponte: luz dos postes de lá de cima (outro mapa de luz); viaduto e prédio alto: recorte em todos os níveis
+      const lp = o.userData.deck ? deckLamps : lamps, cu = m.userData.cut ? cut : null;
+      if (!cu && !flat && (!full || !o.castShadow || m.metalness > 0.5)) continue;   // detalhes soltos (placas, luminárias) e metal ficam como estão
+      if (!cu && flat && !full && !lp && !hl) continue;
+      sceneryPatch(m, { flat, wet, full, lamps: lp, hl, cut: cu, scale: o.userData.ground ? 70 : 45, amt: o.userData.ground ? 0.14 : 0.06 });
     }
   });
 }
@@ -242,18 +246,29 @@ uniform vec4 uLp[GFX_K]; uniform vec3 uLd[GFX_K];
 // pneu e poças continuam por baixo dela); os carros e muros recebem a luz real (SpotLight) do mesmo farol.
 // uHp: x, início do facho, z, alcance; uHd: direção x, abertura, direção z, meia largura na saída; uHc: cor × força
 export const HL_N = 6;
-const HL_PARS = `uniform vec4 uHp[${HL_N}]; uniform vec4 uHd[${HL_N}]; uniform vec3 uHc[${HL_N}];`;
+// Recorte: o que está acima do carro e entre ele e a câmera (viaduto, prédio alto) some em pontilhado num círculo
+// em volta do carro, para ele nunca ficar escondido. uCut[i] = (x, altura do carro, z, raio); raio 0 = desligado.
+const CUT_PARS = `uniform vec4 uCut[2];
+float gfxBayer(vec2 p) { ivec2 q = ivec2(mod(p, 4.0)); const float B[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.); return (B[q.x + q.y * 4] + 0.5) / 16.0; }`;
+const CUT_FRAG = `
+for (int i = 0; i < 2; i++) { vec4 C = uCut[i]; if (C.w > 0.0 && vWp.y > C.y + 0.9) {
+  vec3 d = normalize(cameraPosition - C.xyz); vec2 p = vWp.xz - d.xz * (vWp.y - C.y) / max(d.y, 0.2);
+  float a = (1.0 - smoothstep(C.w * 0.5, C.w, length(p - C.xz))) * smoothstep(C.y + 0.9, C.y + 2.4, vWp.y) * 0.9;
+  if (gfxBayer(gl_FragCoord.xy) < a) discard; } }
+`;
+export function cutUniforms() { return { uCut: { value: [new THREE.Vector4(), new THREE.Vector4()] } }; }
+const HL_PARS = `uniform vec4 uHp[${HL_N}]; uniform vec4 uHd[${HL_N}]; uniform vec4 uHc[${HL_N}];`;
 const HL_FRAG = `
 { vec3 hs = vec3(0.0);
-  for (int i = 0; i < ${HL_N}; i++) { vec3 C = uHc[i]; if (C.r + C.g + C.b > 0.0) {
+  for (int i = 0; i < ${HL_N}; i++) { vec4 C = uHc[i]; if (C.r + C.g + C.b > 0.0) {
     vec4 P = uHp[i], D = uHd[i]; vec2 r = vWp.xz - P.xz; float f = dot(r, D.xz), s = dot(r, vec2(-D.z, D.x));
     float R = P.w * (s > 0.0 ? 1.15 : 1.0), hw = D.w + max(f, 0.0) * D.y;
-    hs += C * (1.0 - smoothstep(0.4, 1.0, abs(s) / hw)) * smoothstep(0.0, P.y, f) * (1.0 - smoothstep(0.3 * R, R, f));
+    hs += C.rgb * (1.0 - smoothstep(1.2, 2.6, abs(vWp.y - C.w))) * (1.0 - smoothstep(0.4, 1.0, abs(s) / hw)) * smoothstep(0.0, P.y, f) * (1.0 - smoothstep(0.3 * R, R, f));
   } }
   reflectedLight.directDiffuse += hs * GFX_KG * BRDF_Lambert(material.diffuseColor); }
 `;
 export function beamUniforms() {
-  return { uHp: { value: Array.from({ length: HL_N }, () => new THREE.Vector4()) }, uHd: { value: Array.from({ length: HL_N }, () => new THREE.Vector4(1, 0, 0, 1)) }, uHc: { value: Array.from({ length: HL_N }, () => new THREE.Vector3()) } };
+  return { uHp: { value: Array.from({ length: HL_N }, () => new THREE.Vector4()) }, uHd: { value: Array.from({ length: HL_N }, () => new THREE.Vector4(1, 0, 0, 1)) }, uHc: { value: Array.from({ length: HL_N }, () => new THREE.Vector4()) } };
 }
 const LAMP_FRAG = `
 { float lb = texture2D(tLm, (vWp.xz - uLm.xy) * uLm.zw).r; lb = lb * lb * uLmK;
@@ -267,7 +282,8 @@ const LAMP_FRAG = `
   reflectedLight.directDiffuse += max(lb, 0.0) * GFX_KG * uLampCol * BRDF_Lambert(material.diffuseColor); }
 `;
 export class LampSystem {
-  // def: { list: [[hx, hy, hz, tx, tz], ...] (lâmpada e o ponto do chão para onde aponta), period: 0 | período em x,
+  // def: { list: [[hx, hy, hz, tx, tz, , by], ...] (lâmpada e o ponto do chão para onde aponta; hy acima do chão do poste,
+  //        que fica na altura by), period: 0 | período em x,
   //        color, angle, pen, cut (alcance), E0 (luz no chão logo abaixo), decay (queda com a distância; < 2 imita a
   //        luminária de rua, que joga mais luz para os lados e deixa a poça mais uniforme) }
   constructor(scene, def, { K = 0, KS = 0, map = 512 } = {}) {
@@ -341,10 +357,10 @@ export class LampSystem {
     }
   }
   assign(k, l) {
-    const L = this.lights[k], [hx, hy, hz, tx, tz] = l;
-    L.position.set(hx, hy, hz); L.target.position.set(tx, 0, tz); L.target.updateMatrixWorld(); L.updateMatrixWorld();
+    const L = this.lights[k], [hx, hy, hz, tx, tz] = l, by = l[6] || 0;   // (l[6]: altura do chão do poste, na serra)
+    L.position.set(hx, hy + by, hz); L.target.position.set(tx, by, tz); L.target.updateMatrixWorld(); L.updateMatrixWorld();
     L.intensity = this.I; if (L.castShadow) L.shadow.needsUpdate = true;
-    this.U.uLp.value[k].set(hx, hy, hz, 1); this.U.uLd.value[k].set(hx - tx, hy, hz - tz).normalize();
+    this.U.uLp.value[k].set(hx, hy + by, hz, 1); this.U.uLd.value[k].set(hx - tx, hy, hz - tz).normalize();
   }
   setShadows(on) { for (let k = 0; k < this.KS; k++) this.lights[k].castShadow = on; }
   dispose() { this.tex.dispose(); for (const L of this.lights) { if (L.shadow.map) L.shadow.map.dispose(); L.removeFromParent(); L.target.removeFromParent(); } }

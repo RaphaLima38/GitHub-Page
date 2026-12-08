@@ -57,7 +57,9 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = 0; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = 0; if (state.phase === 'race') togglePause(true); });
 const touch = { steer: 0, gas: 0, brake: 0, hb: 0, up: 0, dn: 0, l: 0, r: 0, wheel: 0, tilt: 0 };
-opt.touch = store.get('touch', 'botoes'); opt.autoGas = store.get('autoGas', false);
+opt.touch = store.get('touch', 'botoes'); opt.autoGas = store.get('autoGas', false); opt.vibe = store.get('vibe', true);
+// vibração do celular (só Android: o iPhone não deixa a página vibrar); no máximo uma a cada 60 ms
+let buzzT = 0; const buzz = ms => { if (!MOBILE || !opt.vibe || !navigator.vibrate) return; const t = performance.now(); if (t - buzzT < 60) return; buzzT = t; navigator.vibrate(Math.round(ms)); };
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let tiltZero = 0, tiltRaw = 0, tiltOn = false;
 function enableTilt() {
@@ -162,6 +164,7 @@ if (MOBILE) {
   $('recal').addEventListener('click', () => { tiltZero = tiltRaw; msg('VOLANTE CENTRALIZADO', 1); });
   document.querySelectorAll('[data-touch]').forEach(b => b.onclick = () => setTouchMode(b.dataset.touch));
   const ag = $('autoGas'); ag.classList.toggle('sel', opt.autoGas); ag.onclick = () => { opt.autoGas = !opt.autoGas; store.set('autoGas', opt.autoGas); ag.classList.toggle('sel', opt.autoGas); };
+  const vb = $('vibe'); if (vb) { vb.classList.toggle('sel', opt.vibe); vb.onclick = () => { opt.vibe = !opt.vibe; store.set('vibe', opt.vibe); vb.classList.toggle('sel', opt.vibe); if (opt.vibe) buzz(40); }; }
 }
 
 // ---------------------------------------------------------------- som
@@ -244,7 +247,7 @@ function hitWall(c, px, py, nx, ny, pen, sc, ovx = 0, ovy = 0) {
   const j = 1.12 * vn / (1 / c.s.m + rn * rn / IZ); c.impulse(px, py, -j * nx, -j * ny, IZ);
   const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty, rt = rx * ty - ry * tx;
   const jt = clamp(vt / (1 / c.s.m + rt * rt / IZ), -0.3 * j, 0.3 * j); c.impulse(px, py, -jt * tx, -jt * ty, IZ);
-  if (vn > 3 && sc !== false) { world.shake = Math.min(1.6, vn * 0.12); Snd.hit(vn, 'wall'); if (sc) sc.crash(); if (MOBILE && navigator.vibrate) navigator.vibrate(Math.min(80, vn * 6)); }
+  if (vn > 3 && sc !== false) { world.shake = Math.min(1.6, vn * 0.12); Snd.hit(vn, 'wall'); if (sc) sc.crash(); buzz(Math.min(80, vn * 6)); }
   return vn;
 }
 // muros em segmentos (sentido horário: a normal (-dy, dx) aponta para dentro da área livre)
@@ -390,6 +393,7 @@ function update(dt) {
     if (state.phase === 'race' && !c.done) sc.update(c, dt);
     if (!T.arena && !T.city) laps(c, dt);
     tireFx(c, dt, false);
+    if (c.ground) bumps(c, i);
     // preso: volta para a pista (na cidade, para a rua mais próxima)
     c.stuck = c.speed < 0.8 && c.input.gas && state.phase === 'race' ? c.stuck + dt : 0;
     if (c.stuck > 2.5 && !T.arena) {
@@ -441,15 +445,23 @@ function tireFx(c, dt, demo) {
     for (const j of [0, 1]) { world.smoke.tire(c, j, true, kd, dt, 1); world.smoke.tire(c, j, false, kd * 0.6, dt, 1); }
   }
 }
+function bumps(c, i) {
+  if (c.land > 0) { const v = c.land; c.land = 0; if (v > 3) { Snd.hit(v * 1.4, 'land'); if (i === 0 || !state.two) world.shake = Math.max(world.shake || 0, Math.min(1.2, v * 0.1)); } if (i === 0) buzz(Math.min(120, 20 + v * 10)); }
+  const j = c.jolt || 0; if (j > 1 && j > (c.jb || 0) + 0.5 && i === 0) buzz(Math.min(45, 8 + j * 5));
+  c.jb = j;
+}
 function marks(c, ws, k, key, dt, demo) {
   const prev = c[key] || (c[key] = [null, null]), rear = key === 'rw';
   ws.forEach((w, j) => {
+    // roda no ar (lombada, pulo): sem marca e sem fumaça; no chão, a marca fica na altura dele (viaduto, ladeira)
+    const wi = (rear ? 2 : 0) + j, gz = c.gh ? c.gh[wi] : 0;
+    if (c.wz && c.gh[wi] - c.wz[wi] < -0.01) { prev[j] = null; return; }
     // fumaça vem da superfície quente do pneu: frio só deixa marca; muito quente fumega até sem escorregar (na terra é poeira)
-    const hs = tireSmoke(c.tires[(rear ? 2 : 0) + j]), ks = c.offroad ? k : Math.max(k * hs * 1.9, (hs - 0.5) * 0.55);
+    const hs = tireSmoke(c.tires[wi]), ks = c.offroad ? k : Math.max(k * hs * 1.9, (hs - 0.5) * 0.55);
     if (ks > 0.04) world.smoke.tire(c, j, rear, (demo ? ks * 0.8 : ks) * (state.wet && !c.offroad ? 0.35 : 1), dt, c.offroad ? 1 : 0);
     if (k > (demo ? 0.1 : 0.08)) {
-      const p = prev[j]; if (p) world.skids.add(p[0], p[1], w[0], w[1], demo ? 0.4 : Math.min(0.75, 0.25 + k * 0.45));
-      prev[j] = w;
+      const p = prev[j]; if (p) world.skids.add(p[0], p[1], w[0], w[1], demo ? 0.4 : Math.min(0.75, 0.25 + k * 0.45), undefined, p[2], gz);
+      prev[j] = [w[0], w[1], gz];
     } else prev[j] = null;
   });
 }

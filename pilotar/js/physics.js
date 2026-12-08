@@ -209,7 +209,8 @@ export class Car {
     if (z != null) this.z = z;
     const S = this.s, L = S.a + S.b, h = this.wheelGround(true), mw = S.m * 0.028;
     this.wz = this.wz || [0, 0, 0, 0]; this.wv = [0, 0, 0, 0];
-    for (let i = 0; i < 4; i++) this.wz[i] = h[i] - (S.m * (i < 2 ? S.b : S.a) / L / 2 + mw) * G / KT;
+    this.dzw = [0, 0, 0, 0].map((_, i) => (S.m * (i < 2 ? S.b : S.a) / L / 2 + mw) * G / KT); this.dz0 = (this.dzw[0] + this.dzw[2]) / 2;   // pneu amassado parado
+    for (let i = 0; i < 4; i++) this.wz[i] = h[i] - this.dzw[i];
     this.z = (this.wz[0] + this.wz[1] + this.wz[2] + this.wz[3]) / 4; this.vz = this.vpit = this.vrol = 0;
     this.pit = this.slp; this.rol = this.sll; this.gh = h.slice(); this.gd.fill(0); this.airT = 0; this.cF = this.cR = this.lF = this.lR = 1;
   }
