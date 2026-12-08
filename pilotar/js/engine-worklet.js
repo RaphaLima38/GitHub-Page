@@ -494,6 +494,23 @@ class EngineProcessor extends AudioWorkletProcessor {
     return true;
   }
 }
+// carros comuns do trânsito: variações do Civic, sem VTEC (menos o esportivo), abafador fechado e som baixo
+{
+  const C = PROFILES.civic, Q = { dur: 0.45, depth: 0.85, manual: true, pop: false };
+  const base = { vtec: null, afterfire: 0, popScale: 0, shift: Q, flapLoad: [0.1, 0.9], inGain: 0.45, bypMix: 0.4, turb: 0.6 };
+  Object.assign(PROFILES, {
+    // 1.0/1.6 de 4 cilindros: tubos longos, abafado, giro baixo
+    trf_a: { ...C, ...base, primary: [0.52, 0.56, 0.54, 0.58], muff: [520, 1300, 0.1], limit: 6500, limDrop: 6200, rpmRef: 6500, idle: [850, 2000], gain: 0.5, inRpm: [2500, 6500] },
+    // 2.0 16V (cupê, sedã, perua): um pouco mais aberto
+    trf_b: { ...C, ...base, primary: [0.46, 0.5, 0.48, 0.52], muff: [650, 1600, 0.11], limit: 7000, limDrop: 6700, rpmRef: 7000, idle: [800, 2200], gain: 0.55, inGain: 0.6 },
+    // 2.4/2.5 (minivan, jipe): mais grave e "ondulado" na lenta
+    trf_c: { ...C, ...base, primary: [0.6, 0.64, 0.62, 0.66], main: [2.9, 450, -0.3, 2000], muff: [430, 1050, 0.09], limit: 6200, limDrop: 5900, rpmRef: 6200, idle: [720, 1800], lumpyIdle: 0.1, gain: 0.6 },
+    // 3.0/3.5 (picape, SUV): grosso, bem abafado
+    trf_d: { ...C, ...base, primary: [0.66, 0.7, 0.68, 0.72], main: [3.2, 450, -0.32, 1700], chamber: [0.3, 450, 0.4, 1500], muff: [380, 900, 0.08], limit: 6000, limDrop: 5700, rpmRef: 6000, idle: [680, 1700], lumpyIdle: 0.08, gain: 0.62 },
+    // esportivo 2.0 VTEC: o Civic de sempre, mais contido
+    trf_v: { ...C, afterfire: 0.004, popScale: 0.3, muff: [1100, 2200, 0.13], gain: 0.62, inGain: 1.2 },
+  });
+}
 registerProcessor('boxer-six', EngineProcessor);
 
 // ---------------------------------------------------------------- V8 de virabrequim cruzado

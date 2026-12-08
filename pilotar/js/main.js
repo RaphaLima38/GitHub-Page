@@ -1,12 +1,13 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.2';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.2';
-import { World, LADDER } from './render.js?v=4.2';
-import { Snd } from './audio.js?v=4.2';
-import { CARS, carById } from './cars.js?v=4.2';
-import { GRIP, coastY, riverX } from './cidade.js?v=4.2';
-import { Net } from './net.js?v=4.2';
-import { Painel } from './painel.js?v=4.2';
-const VER = '4.2';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.3';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.3';
+import { World, LADDER } from './render.js?v=4.3';
+import { Snd } from './audio.js?v=4.3';
+import { CARS, carById } from './cars.js?v=4.3';
+import { GRIP, coastY, riverX } from './cidade.js?v=4.3';
+import { Net } from './net.js?v=4.3';
+import { Painel } from './painel.js?v=4.3';
+import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.3';
+const VER = '4.3';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -27,6 +28,8 @@ const carSpec = d => { const s = withCompound(withTires(d.spec, opt.phys), d.spe
 Object.assign(opt, { hour: store.get('hour', 'dia'), traffic: store.get('traffic', true), weather: store.get('weather', 'limpo'), omode: store.get('omode', 'livre') });
 const curCfg = () => ({ track: opt.track, omode: opt.omode, hour: opt.hour, weather: opt.weather, traffic: opt.traffic });
 const NOIN = { gas: 0, brake: 0, steer: 0, hb: 0 };
+// modo admin (escondido): libera os carros do trânsito na garagem e ajusta o trânsito
+const admin = Object.assign({ on: false, fleet: false, ai: null, dens: null, dbg: false }, store.get('admin', {}));
 
 // ---------------------------------------------------------------- dados de contribuições
 async function loadData() {
@@ -181,7 +184,9 @@ function msg(text, dur = 1.4, big = false) { const m = $('msg'); m.textContent =
 const fmt = t => { if (t == null) return '—'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
 
 // pista do jeito escolhido: horário/trânsito (cidade) e clima
+const carDef = id => CARS.find(c => c.id === id) || (world && world.fleetDefs || []).find(c => c.id === id) || CARS[0];   // (o outro jogador pode estar com um carro do trânsito)
 function makeTrack(cfg) {
+  if (admin.on && admin.dens && cfg.traffic && opt.mode !== 'online') cfg = { ...cfg, traffic: admin.dens };   // admin: mais ou menos trânsito
   const T = buildTrack(cfg.track, data, cfg);
   T.weather = T.theme === 'tunel' ? 'limpo' : cfg.weather; state.wet = T.weather === 'chuva';
   return T;
@@ -204,9 +209,9 @@ function start(fromNet) {
   const mode = on ? { livre: 'livre', drift: 'drift', corrida: 'tempo' }[cfg.omode] || 'livre' : opt.mode === 'online' ? 'livre' : opt.mode;
   const T = state.T = makeTrack(cfg);
   const two = state.two = mode === 'duelo' && !MOBILE;
-  world.build(T); Snd.setTheme(T.theme); perf.warm = 4;
+  world.build(T); Snd.setTheme(T.theme); perf.warm = 4; setupTraffic(T, false);
   let sp = spawnPoints(T); if (on && !Net.host) sp = [sp[1], sp[0]];
-  const rdef = on ? carById(state.peer.car) : null;
+  const rdef = on ? carDef(state.peer.car) : null;
   const defs = two ? [carById(opt.car), carById(opt.car2)] : on ? [carById(opt.car), rdef] : [carById(opt.car)];
   const p1 = paintIdx(defs[0]), paints = [paintOf(defs[0]), two && (defs[1].id === defs[0].id ? paintOf(defs[1], p1 === 1 ? 0 : 1) : paintOf(defs[1]))];
   if (on) paints[1] = paintOf(rdef, Math.min(state.peer.paint || 0, rdef.paints.length - 1));
@@ -299,8 +304,9 @@ function collideCity(c, sc) {
     if (o.r != null) circleHit(c, o, sc); else boxHit(c, o, sc, 0, 0);
   }
   for (const L of T.lanes) for (const a of L.cars) {
+    if (a.c) continue;   // (carro comum de verdade: bate pela física, em aiHook)
     const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 42 || Math.abs((a.z || 0) - c.z) > 2) continue;
-    const vn = boxHit(c, { x: a.x, y: a.y, hx: 2.2, hy: 0.92, c: a.co, s: a.si }, sc, a.v * a.co, a.v * a.si);
+    const vn = boxHit(c, { x: a.x, y: a.y, hx: (a.len || 4.4) / 2, hy: 0.92, c: a.co, s: a.si }, sc, a.v * a.co, a.v * a.si);
     if (vn > 1.5) { a.stun = Math.max(a.stun, 2.5 + vn * 0.15); a.v *= 0.4; }
   }
   const sf = T.surfAt(c.x, c.y, c.z);
@@ -328,8 +334,36 @@ function collide(c, sc) {
   c.surface = (off ? T.offGrip : 1) * (state.wet ? 0.8 : 1); c.offroad = off && T.offGrip < 1 ? 1 : 0;
   c.kerb = T.kerbAt && T.kerbAt[n.i] && n.d > T.halfW - 0.5 && n.d < T.halfW + 1.1 ? 1 : 0;   // em cima da zebra (a câmera treme)
 }
+// carros comuns de verdade (perto dos jogadores): batem nos jogadores, uns nos outros e, quando saem da faixa, em muros,
+// postes e árvores (roda dentro dos passos da física deles, a 120 Hz)
+function aiHook(P, h) {
+  const cs = state.cars, nl = state.online ? 1 : cs.length;
+  for (const a of P) {
+    const c = a.c;
+    for (let i = 0; i < nl; i++) { const p = cs[i]; if (Math.abs(p.x - c.x) < 6 && Math.abs(p.y - c.y) < 6 && Math.abs((p.z || 0) - a.z) < 2) carCar(p, c, false, i); }
+    if (a.lost || Math.abs(a.off - a.dl - a.bl) > 1.2) aiWorld(c);
+  }
+  for (let i = 0; i < P.length; i++) for (let k = i + 1; k < P.length; k++) {
+    const A = P[i].c, B = P[k].c; if (Math.abs(A.x - B.x) < 6 && Math.abs(A.y - B.y) < 6 && Math.abs(A.z - B.z) < 2) carCar(A, B, false, -1);
+  }
+}
+function aiWorld(c) {
+  const T = state.T; wallSegs(c, T.wallsFor ? T.wallsFor(c) : T.walls, false);
+  for (const o of T.near(c.x, c.y)) {
+    if (o.z1 != null && (c.z < o.z0 - 0.6 || c.z > o.z1)) continue;
+    const dx = o.x - c.x, dy = o.y - c.y, R = o.r != null ? o.r : (o.R || (o.R = Math.hypot(o.hx, o.hy)));
+    if (Math.sqrt(dx * dx + dy * dy) - R > 2.8) continue;
+    if (o.r != null) circleHit(c, o, false); else boxHit(c, o, false, 0, 0);
+  }
+}
+const AI_MAX = [6, 10, 16, 20, 24];   // carros comuns de verdade ao mesmo tempo, por nível gráfico (Mínimo..Ultra)
+function setupTraffic(T, menu) {
+  const tr = T.traffic; if (!tr) return;
+  if (world.fleetDefs && world.fleetDefs.length) tr.setSpecs(world.fleetDefs.map(d => d.spec));
+  tr.setMax(admin.ai != null ? admin.ai : menu ? 6 : AI_MAX[world.Q.r] ?? 16); tr.R.hook = aiHook;
+}
 // onlyA (online): cada aparelho resolve só o próprio carro; o outro lado faz o espelho
-function carCar(a, b, onlyA) {
+function carCar(a, b, onlyA, who) {
   if (Math.hypot(a.x - b.x, a.y - b.y) > 6) return;
   const box = c => { const co = Math.cos(c.h), si = Math.sin(c.h), { hl, hw } = c.s; return { ax: [[co, si], [-si, co]], pts: [[hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw]].map(([p, q]) => [c.x + p * co - q * si, c.y + p * si + q * co]) }; };
   const A = box(a), B = box(b); let min = 1e9, n = null;
@@ -346,7 +380,11 @@ function carCar(a, b, onlyA) {
   const IH = a.s.iz * 2.2, ra = (cp[0] - a.x) * ny - (cp[1] - a.y) * nx, rb = (cp[0] - b.x) * ny - (cp[1] - b.y) * nx;
   const j = -1.2 * vn / (2 / a.s.m + ra * ra / IH + rb * rb / IH);
   a.impulse(cp[0], cp[1], -j * nx, -j * ny, IH); if (!onlyA) b.impulse(cp[0], cp[1], j * nx, j * ny, IH);
-  if (-vn > 2.5) { world.shake = Math.min(1.4, -vn * 0.12); Snd.hit(-vn, 'car'); state.scores.forEach(s => s.crash()); }
+  if (-vn > 2.5) {
+    if (who === -1) { const d = Math.hypot(a.x - world.cam.x, a.y - world.cam.y); if (d < 90) Snd.hit(-vn * clamp(1.4 - d / 70, 0.15, 1), 'car'); return; }   // dois carros comuns
+    if (who == null || who === 0 || !state.two) world.shake = Math.min(1.4, -vn * 0.12);
+    Snd.hit(-vn, 'car'); if (who >= 0) state.scores[who].crash(); else state.scores.forEach(s => s.crash());
+  }
 }
 function coneHits(c) {
   for (const k of cones) {
@@ -427,7 +465,9 @@ function sound(cs, dt) {
   const cm = world.cam, halfW = cm.h * Math.tan(16 * Math.PI / 180) * world.camera.aspect;
   const vx = camPrev.ok && dt > 0 ? (cm.x - camPrev.x) / dt : 0, vy = camPrev.ok && dt > 0 ? (cm.y - camPrev.y) / dt : 0;
   camPrev.x = cm.x; camPrev.y = cm.y; camPrev.ok = true;
-  Snd.update(cs, state.two, dt, { x: cm.x, y: cm.y, halfW, vx, vy, rain: state.wet, city: !!(state.T && state.T.city), main: state.online ? 0 : -1 });
+  const T = state.T, tr = T && T.traffic, horns = tr ? tr.R.horns : T && T.horns;
+  Snd.update(cs, state.two, dt, { x: cm.x, y: cm.y, halfW, vx, vy, rain: state.wet, city: !!(T && T.city), main: state.online ? 0 : -1, traffic: tr ? tr.R.phys : null, tN: world.Q.r >= 3 ? 3 : world.Q.r >= 1 ? 2 : 1 });
+  if (horns && horns.length) for (const h of horns) Snd.horn(h, cm.x, cm.y, halfW);
 }
 // fumaça e marcas de pneu: traseira no drift/freio de mão, rodas de tração quando patinam
 // (a patinação curtinha que o controle de tração deixa passar não marca o asfalto)
@@ -647,6 +687,11 @@ function cityMap(x, W, H, rebuild) {
   x.clearRect(0, 0, W, H); x.save(); x.beginPath(); x.roundRect ? x.roundRect(0, 0, W, H, 14) : x.rect(0, 0, W, H); x.clip();
   x.fillStyle = 'rgba(16,13,10,.55)'; x.fillRect(0, 0, W, H);
   x.drawImage(mm.bg, sx, sy, sw, sh, 0, 0, W, H);
+  if (admin.on && admin.dbg && T.traffic) for (const a of T.traffic.cars) {   // admin: a IA no minimapa
+    const px = (a.x * S - sx) * k, py = (a.y * S - sy) * k; if (px < 0 || py < 0 || px > W || py > H) continue;
+    x.fillStyle = a.haz ? '#ff3b2f' : a.byp ? '#e040fb' : a.sig && (performance.now() % 600 < 300) ? '#ffb02e' : a.c ? '#ffe14d' : 'rgba(230,230,230,.75)';
+    x.fillRect(px - (a.c ? 2.5 : 1.5), py - (a.c ? 2.5 : 1.5), a.c ? 5 : 3, a.c ? 5 : 3);
+  }
   state.cars.forEach(c => {
     if (c.x < -1e4) return;
     let px = (c.x * S - sx) * k, py = (c.y * S - sy) * k; const out = px < 6 || py < 6 || px > W - 6 || py > H - 6;
@@ -663,7 +708,7 @@ function makeCones(T) {
   if (T.cones && T.cones.length) { const meshes = world.cones(T.cones); cones = T.cones.map(([x, y], i) => ({ x, y, vx: 0, vy: 0, tilt: 0, ta: Math.random() * 6, hit: false, mesh: meshes[i] })); }
 }
 function demoStart() {
-  const T = state.T = makeTrack(opt.mode === 'online' && Net.live && !Net.host && state.netCfg ? state.netCfg : curCfg()); world.build(T); Snd.setTheme(T.theme); perf.warm = 4;
+  const T = state.T = makeTrack(opt.mode === 'online' && Net.live && !Net.host && state.netCfg ? state.netCfg : curCfg()); world.build(T); Snd.setTheme(T.theme); perf.warm = 4; setupTraffic(T, true);
   const d = carById(opt.car), sp = T.demo0 ? [T.demo0] : spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], carSpec(d)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; if (T.ground) { c.ground = T.ground; c.settle(sp[0][3] || 0); }
   state.cars = [c]; state.views = [world.addCar(c, d, paintOf(d))]; state.scores = [new DriftScore()];
   makeCones(T);
@@ -938,9 +983,9 @@ Net.on.open = () => { hello(); syncModes(); };
 Net.on.close = () => { state.peer = null; if (state.online && state.rem) hideRemote(state.phase === 'race' || state.phase === 'count' ? 'CONEXÃO PERDIDA' : ''); syncModes(); };
 Net.on.message = m => {
   if (m.t === 'hello') {
-    const first = !state.peer; state.peer = { car: carById(m.car).id, paint: m.paint | 0 };
+    const first = !state.peer; state.peer = { car: carDef(m.car).id, paint: m.paint | 0 };
     if (m.ver !== VER) onStatus(`Versões diferentes (você ${VER}, o outro ${m.ver}). Atualizem a página (Ctrl+F5).`, 'err');
-    else if (first) onStatus(Net.host ? `${carById(m.car).name} entrou na sala ${Net.code}. É só acelerar!` : `Na sala ${Net.code}. Esperando a largada…`, 'ok');
+    else if (first) onStatus(Net.host ? `${carDef(m.car).name} entrou na sala ${Net.code}. É só acelerar!` : `Na sala ${Net.code}. Esperando a largada…`, 'ok');
     if (first) hello();
     if (Net.host) Net.send({ t: 'cfg', cfg: curCfg() });
   } else if (m.t === 'cfg' && !Net.host) applyCfg(m.cfg);
@@ -973,7 +1018,7 @@ function netSend(dt) {
     pop: r2(c.pop), n: c.neutral ? 1 : 0, ds: c.downshift || 0, bl: c.blipT > 0 ? 1 : 0, of: c.offroad ? 1 : 0, su: r2(c.surface), ax: r2(c.ax || 0), ay: r2(c.ay || 0),
     sc: Math.round(sc.total + (sc.combo || 0)), lap: c.lap, dn: c.done ? 1 : 0, fin: c.finish || 0 };
   if (c.ground) { m.z = r2(c.z); m.pp = r3(c.pit); m.pr = r3(c.rol); }
-  if (Net.host && state.T.city && g.n % 4 === 0) m.tr = state.T.traffic ? state.T.traffic.pack(state.cars) : state.T.lanes.flatMap(L => L.cars.map(a => [Math.round(a.d * 10) / 10, r2(a.v), a.stun > 0 ? Math.round(a.stun * 10) / 10 : 0]));
+  if (Net.host && state.T.city && g.n % 4 === 0) m.tr = state.T.traffic ? state.T.traffic.pack(state.cars) : (state.T.hcars || []).map(a => [Math.round(a.d * 10) / 10, r2(a.v), a.stun > 0 ? Math.round(a.stun * 10) / 10 : 0, a.lane.k, Math.round(a.r * 10) / 10]);
   Net.send(m);
 }
 function netRecv(m) {
@@ -984,13 +1029,14 @@ function netRecv(m) {
   m.lt = m.ts + Net.off; B.push(m); if (B.length > 40) B.shift();
   const r = state.cars[1]; state.scores[1].total = m.sc; r.lap = m.lap; r.done = !!m.dn; r.finish = m.fin;
   if (m.tr && !Net.host && state.T.traffic) state.T.traffic.apply(m.tr, Net.rtt / 2000);   // trânsito e semáforos iguais nos dois aparelhos
-  else if (m.tr && !Net.host && state.T.city) {   // estrada: carros em faixas fechadas
-    const lat = Net.rtt / 2000; let i = 0;
-    for (const L of state.T.lanes) for (const a of L.cars) {
-      const q = m.tr[i++]; if (!q) continue; const tgt = (q[0] + q[1] * lat) % L.L;
-      let e = tgt - a.d; if (e > L.L / 2) e -= L.L; if (e < -L.L / 2) e += L.L;
-      a.d = Math.abs(e) > 30 ? tgt : (a.d + e * 0.5 + L.L) % L.L; a.v = q[1]; a.stun = q[2];
-    }
+  else if (m.tr && !Net.host && state.T.hcars) {   // estrada: posição, faixa e troca de faixa vêm do anfitrião
+    const T = state.T, lat = Net.rtt / 2000; T.client = true;
+    T.hcars.forEach((a, i) => {
+      const q = m.tr[i]; if (!q) return; const tgt = q[0] + q[1] * lat, e = tgt - a.d;
+      a.d = Math.abs(e) > 30 ? tgt : a.d + e * 0.5; a.x = a.d * a.dir; a.v = q[1]; a.stun = q[2];
+      if (q[3] != null && a.lane.k !== q[3]) { const L2 = T.laneOf(a.dir, q[3]); if (L2) { const o = a.lane; o.cars.splice(o.cars.indexOf(a), 1); L2.cars.push(a); a.r += (o.y - L2.y) * a.dir; a.lane = L2; a.lc = null; } }
+      if (q[4] != null && Math.abs(q[4] - a.r) > 0.6) a.r += (q[4] - a.r) * 0.3;
+    });
   }
 
 }
@@ -1034,6 +1080,33 @@ document.querySelectorAll('[data-vol]').forEach(r => {
   r.value = Math.round(opt.vol[k] * 100); show();
   r.addEventListener('input', () => { opt.vol[k] = r.value / 100; store.set('vol', opt.vol); Snd.setVol(k, opt.vol[k]); show(); });
 });
+// ---------------------------------------------------------------- modo admin (escondido: 5 toques na versão)
+function fleetSync() {   // carros do trânsito na garagem (com o modo admin e a opção ligados)
+  const F = world && world.fleetDefs || [], want = admin.on && admin.fleet;
+  for (const d of F) { const i = CARS.indexOf(d); if (want && i < 0) CARS.push(d); else if (!want && i >= 0) CARS.splice(i, 1); }
+  if (F.length && !CARS.some(c => c.id === opt.car)) { opt.car = CARS[0].id; store.set('car', opt.car); }
+}
+const adminSave = () => store.set('admin', admin);
+function adminSync() {
+  $('tabAdmin').classList.toggle('hidden', !admin.on);
+  $('admFleet').textContent = admin.fleet ? 'Liberados' : 'Escondidos'; $('admFleet').classList.toggle('sel', admin.fleet);
+  $('admAi').value = admin.ai == null ? 40 : admin.ai; $('admAiOut').textContent = admin.ai == null ? 'auto' : admin.ai;
+  document.querySelectorAll('[data-dens]').forEach(b => b.classList.toggle('sel', String(admin.dens || '') === b.dataset.dens));
+  $('admDbg').classList.toggle('sel', admin.dbg);
+  fleetSync();
+}
+function adminToggle(on) {
+  admin.on = on; adminSave(); adminSync();
+  if (!on && ui.tab === 'admin') setTab('audio');
+  if (state.T && state.T.traffic) setupTraffic(state.T, state.phase === 'menu');
+  const v = document.querySelector('#scrMain .ver'); if (v) { v.textContent = on ? `v${VER} · admin` : `v${VER}`; }
+}
+{ let n = 0, t0 = 0; document.querySelectorAll('.ver').forEach(v => v.addEventListener('click', () => { const t = performance.now(); if (t - t0 > 3000) n = 0; t0 = t; if (++n >= 5) { n = 0; adminToggle(!admin.on); } })); }
+$('admFleet').onclick = () => { admin.fleet = !admin.fleet; adminSave(); adminSync(); };
+$('admAi').oninput = () => { const v = +$('admAi').value; admin.ai = v >= 40 ? null : v; adminSave(); $('admAiOut').textContent = admin.ai == null ? 'auto' : admin.ai; if (state.T && state.T.traffic) setupTraffic(state.T, state.phase === 'menu'); };
+document.querySelectorAll('[data-dens]').forEach(b => b.onclick = () => { admin.dens = b.dataset.dens ? +b.dataset.dens : null; adminSave(); adminSync(); });
+$('admDbg').onclick = () => { admin.dbg = !admin.dbg; adminSave(); adminSync(); };
+$('admOff').onclick = () => adminToggle(false);
 function syncOptions() {
   setTab(ui.tab); $('perfInfo').textContent = perfText();
   $('musicInfo').textContent = Snd.missing.menu ? 'A trilha sonora original chega numa próxima versão.' : 'Trilha original do PILOTAR: uma faixa para o menu, uma para o drift e outra para o contra o relógio.';
@@ -1049,11 +1122,12 @@ const setZoom = () => { if (world) world.zoom = (MOBILE ? 0.72 : 1) * ({ perto: 
 $('optSound').onclick = toggleSound; $('optSound').textContent = opt.sound ? 'Som ligado' : 'Som desligado';
 $('credits').innerHTML = [
   ...CARS.map(c => ['Modelo 3D · ' + c.short, c.credit]),
+  ['Carros do trânsito', FLEET_CREDIT],
   ['Som do motor e dos pneus', 'Sintetizados em tempo real por modelo físico (pulsos de cada cilindro, escape, admissão e turbo), sem gravações.'],
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.2.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.3.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1075,9 +1149,9 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   const [d] = await Promise.all([loadData(), world.loadCars(CARS, p => { $('loadBar').style.width = `${Math.round(p * 100)}%`; })]);
   data = d;
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
-  buildTracks(); demoStart(); world.initShowroom();
+  adminSync(); buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v4.2');
+  console.info('PILOTAR v4.3');
   requestAnimationFrame(frame);
 })();

@@ -3,9 +3,10 @@
 // objetos repetidos (postes, árvores, semáforos, carros parados) viram instâncias. As texturas são desenhadas aqui.
 // Mundo: x para a direita, y para baixo (planta); altura z. No three.js: (x, z, y).
 import * as THREE from 'three';
-import { lowCar, lowCarLights } from './carro3d.js?v=4.2';
-import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.2';
-import { SHADOW_MATS } from './gfx.js?v=4.2';
+import { lowCar, lowCarLights } from './carro3d.js?v=4.3';
+import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.3';
+import { SHADOW_MATS, blobTex } from './gfx.js?v=4.3';
+import { FleetView } from './frota3d.js?v=4.3';
 
 const TILE = 200, NX = Math.ceil(CW / TILE), NY = Math.ceil(CH / TILE);
 const rngf = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -822,7 +823,10 @@ export function buildCity4(W, T, helpers) {
 
   // ------------------------------------------------ trânsito: um desenho repetido para todos os carros (os longe ficam escondidos)
   const TC = T.traffic ? T.traffic.cars : [];
-  if (TC.length) {
+  if (TC.length && W.fleet) {   // os modelos da frota (pintura, rodas que viram, setas, freio, faróis)
+    fx.fleet = new FleetView(S, W.fleet, { max: Q.r >= 3 ? 64 : Q.r >= 2 ? 48 : 32, shadows: !low, paint: !!Q.paint, blob: blobTex(), night });
+    fx.cars = TC;
+  } else if (TC.length) {
     const tm = fx.traffic = new THREE.InstancedMesh(PG.car, M.car, TC.length);
     TC.forEach((a, i) => tm.setColorAt(i, col.set(a.col))); tm.instanceColor.needsUpdate = true;
     tm.castShadow = !low; tm.receiveShadow = !low; tm.frustumCulled = false; S.add(tm);
@@ -832,7 +836,8 @@ export function buildCity4(W, T, helpers) {
   const QP = new THREE.Quaternion(), ZA = new THREE.Vector3(0, 0, 1);
   // só os carros perto da câmera vão para a placa de vídeo (os outros nem entram no desenho nem na sombra)
   const TCOL = TC.map(a => new THREE.Color(a.col));
-  fx.drawTraffic = function () {
+  fx.drawTraffic = function (dt) {
+    if (this.fleet) { const [cx, cy] = center(); this.fleet.update(TC, cx, cy, Q.r >= 2 ? 190 : 150, dt || 0); return; }
     const tm = this.traffic; if (!tm) return; const tl = this.trafficLights, [cx, cy] = center(); let n = 0;
     for (let i = 0; i < TC.length; i++) {
       const a = TC[i], dx = a.x - cx, dy = a.y - cy; if (dx * dx + dy * dy > 170 * 170) continue;
@@ -881,7 +886,7 @@ export function buildCity4(W, T, helpers) {
         if (ch) sg.mesh.instanceColor.needsUpdate = sg.top.instanceColor.needsUpdate = true;
       }
     }
-    this.drawTraffic();
+    this.drawTraffic(dt);
     if (this.water) { this.water.offset.x = this.t * 0.004; this.water.offset.y = Math.sin(this.t * 0.2) * 0.01; }
     for (const b of this.boats) { b.position.y = BEACH.sea + Math.sin(this.t * 1.3 + b.userData.ph) * 0.15; b.rotation.z = Math.sin(this.t * 0.9 + b.userData.ph) * 0.04; }
     for (const j of this.jets) { const s = 1 + Math.sin(this.t * 6) * 0.05; j.scale.set(s, 1 + Math.sin(this.t * 4.3 + j.position.x) * 0.08, s); }
