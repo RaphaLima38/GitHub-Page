@@ -111,7 +111,7 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
   }
   function step(dt, players) {
     R.clock += dt; T.clock = R.clock;
-    for (const a of cars) { let d = 1e9; for (const p of players) d = Math.min(d, Math.abs(p.x - a.x) + Math.abs(p.y - a.y)); a.pd = d; a.near = d < 420; }
+    for (const a of cars) { let d = 1e9; for (const p of players) d = Math.min(d, Math.abs(p.x - a.x) + Math.abs(p.y - a.y)); a.pd = d; a.near = d < 300; }
     for (const l of lanes) if (l.cars.length > 1) l.cars.sort((p, q) => p.u - q.u);
     // velocidade alvo de cada carro
     for (const a of cars) {
@@ -186,7 +186,8 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
       R.recT = 0.4; let n = 0;
       for (const a of cars) if (a.pd > 900 && n < 5) { respawn(a, players); n++; }
     }
-    for (const a of cars) pose(a);
+    // os longe (fora da tela) só têm a posição refeita a cada 4 quadros (cada um no seu quadro)
+    R.fr = (R.fr || 0) + 1; for (const a of cars) if (a.near || ((a.id + R.fr) & 3) === 0) pose(a);
   }
   const pose0 = a => { const l = a.lane; return a.tp && a.u < l.u0 ? onTurn(a.tp, a.tp.L - (l.u0 - a.u), {}) : at(l, a.u, {}); };
   const lat = (a, P) => { const o = pose0(a), nx = -Math.sin(o.h), ny = Math.cos(o.h); a.dl = clamp((P.x - o.x) * nx + (P.y - o.y) * ny + a.dl, -8, 8); };
@@ -200,7 +201,7 @@ export function makeTraffic(T, { count = 260, lightOf, avoid = [] } = {}) {
       if (players.length && (d < 260 || d > 600)) continue;
       if (!free(l, u, 14, 14)) continue;
       if (a.rn && a.rn.res === a.id) a.rn.res = null; a.rn = null;
-      place(a, l, u); a.rsp = (a.rsp || 0) + 1; a.v = l.v * a.drv * 0.8; a.stun = 0; a.dl = 0; a.still = 0; a.pd = d; a.near = d < 420; a.z = p.z; pose(a); return;
+      place(a, l, u); a.rsp = (a.rsp || 0) + 1; a.v = l.v * a.drv * 0.8; a.stun = 0; a.dl = 0; a.still = 0; a.pd = d; a.near = d < 300; a.z = p.z; pose(a); return;
     }
   }
   // ------------------------------------------------ online: o anfitrião manda os carros perto dos dois; o outro corrige

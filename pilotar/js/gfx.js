@@ -2,6 +2,7 @@
 // Quase tudo aqui é calculado uma vez ao montar a pista (céu dos reflexos, texturas) ou custa só nos pixels de
 // quem usa (pintura com verniz, poças). Nada de reflexo calculado a cada quadro nem de sombra extra.
 import * as THREE from 'three';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 function rngf(seed) { seed = (seed % 2147483647 + 2147483647) % 2147483647 || 1; return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -527,4 +528,82 @@ export class Post {
     this.pass(this.mFinal, null);
   }
   dispose() { this.rt.dispose(); for (const t of [...this.down, ...this.up]) t.dispose(); for (const m of [this.mDown, this.mUp, this.mFinal]) m.dispose(); }
+}
+
+// ---------------------------------------------------------------- menos desenhos por quadro
+// Peças rígidas (que se movem juntas) com o mesmo material viram um desenho só: o visual não muda. As espelhadas
+// (escala negativa) têm os triângulos virados para a frente continuar sendo a frente.
+const _inv = new THREE.Matrix4(), _rel = new THREE.Matrix4(), _p = new THREE.Vector3();
+function rigidMeshes(group, stop) {
+  const out = [];
+  (function walk(o) { for (const c of o.children) { if (stop && stop.has(c)) continue; if (c.isMesh && !c.isInstancedMesh && !c.isSkinnedMesh) out.push(c); walk(c); } })(group);
+  return out;
+}
+const simple = m => !Array.isArray(m.material) && m.geometry.attributes.position && !(m.geometry.groups.length > 1) && !Object.keys(m.geometry.morphAttributes).length;
+export function mergeRigid(group, stop) {
+  group.updateMatrixWorld(true); _inv.copy(group.matrixWorld).invert();
+  const byKey = new Map();
+  for (const m of rigidMeshes(group, stop)) {
+    if (!simple(m) || !m.visible) continue;
+    const g = m.geometry, M = new THREE.Matrix4().multiplyMatrices(_inv, m.matrixWorld), flip = M.determinant() < 0;
+    if (flip && g.attributes.tangent) continue;
+    const names = Object.keys(g.attributes).sort(), key = m.material.uuid + '|' + names.map(k => k + g.attributes[k].itemSize).join() + '|' + m.castShadow + m.receiveShadow + m.renderOrder;
+    let e = byKey.get(key); if (!e) byKey.set(key, e = { names, parts: [], src: m }); e.parts.push([m, M, flip]);
+  }
+  let n = 0;
+  for (const e of byKey.values()) {
+    if (e.parts.length < 2) continue;
+    let nv = 0, ni = 0; for (const [m] of e.parts) { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+    const A = e.names.map(k => new Float32Array(nv * e.src.geometry.attributes[k].itemSize)), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let vo = 0, io = 0;
+    for (const [m, M, flip] of e.parts) {
+      const g = m.geometry.clone(), c = g.attributes.position.count;
+      for (const k of e.names) { const a = g.attributes[k], s = a.itemSize, f = new Float32Array(c * s); for (let i = 0; i < c; i++) for (let j = 0; j < s; j++) f[i * s + j] = a.getComponent(i, j); g.setAttribute(k, new THREE.BufferAttribute(f, s)); }
+      g.applyMatrix4(M);
+      e.names.forEach((k, q) => A[q].set(g.attributes[k].array, vo * g.attributes[k].itemSize));
+      const ix = m.geometry.index, cnt = ix ? ix.count : c;
+      for (let t = 0; t < cnt; t += 3) { const a = ix ? ix.getX(t) : t, b = ix ? ix.getX(t + 1) : t + 1, d = ix ? ix.getX(t + 2) : t + 2; I[io++] = vo + a; I[io++] = vo + (flip ? d : b); I[io++] = vo + (flip ? b : d); }
+      vo += c; g.dispose();
+    }
+    const geo = new THREE.BufferGeometry(); e.names.forEach((k, q) => geo.setAttribute(k, new THREE.BufferAttribute(A[q], e.src.geometry.attributes[k].itemSize)));
+    geo.setIndex(new THREE.BufferAttribute(I, 1)); geo.computeBoundingSphere();
+    const s = e.src, mesh = new THREE.Mesh(geo, s.material); mesh.castShadow = s.castShadow; mesh.receiveShadow = s.receiveShadow; mesh.renderOrder = s.renderOrder; mesh.name = 'junto:' + (s.material.name || '');
+    group.add(mesh); for (const [m] of e.parts) m.removeFromParent(); n++;
+  }
+  // tira os nós que ficaram vazios
+  (function prune(o) { for (const c of [...o.children]) { if (stop && stop.has(c)) continue; prune(c); if ((c.isGroup || c.type === 'Object3D') && !c.children.length) c.removeFromParent(); } })(group);
+  return n;
+}
+// Sombra num desenho só: as posições de todas as peças (um lado / dois lados) num corpo que só existe na passada da
+// sombra (o material dele fica invisível no resto: ver shadowPass); as peças param de projetar sombra.
+export const SHADOW_MATS = [new THREE.MeshBasicMaterial({ visible: false }), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, visible: false })];
+for (const m of SHADOW_MATS) m.userData.gfx = true;
+export function shadowPass(renderer, hook) {   // hook(true/false): mostra/esconde o que só existe na sombra
+  const sm = renderer.shadowMap, o = sm.render.bind(sm);
+  sm.render = (...a) => { for (const m of SHADOW_MATS) m.visible = true; const h = hook(); if (h) h(true); try { o(...a); } finally { for (const m of SHADOW_MATS) m.visible = false; if (h) h(false); } };
+}
+// (a sombra é um borrão de uns 4 cm por ponto do mapa: a forma dela é simplificada com erro de no máximo `err` metros)
+export const simplifierReady = MeshoptSimplifier.ready.catch(() => {});
+export function shadowProxy(group, stop, err = 0.008) {
+  group.updateMatrixWorld(true); _inv.copy(group.matrixWorld).invert();
+  const sc = new THREE.Vector3(); group.matrixWorld.decompose(_p, new THREE.Quaternion(), sc); const k = Math.max(Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z)) || 1;
+  const P = [[], []], I = [[], []];
+  for (const m of rigidMeshes(group, stop)) {
+    if (!m.castShadow || !m.visible || !simple(m)) continue;
+    const mat = m.material; if (mat.alphaTest > 0 || mat.displacementMap) continue;
+    const side = mat.side === THREE.FrontSide ? 0 : 1, M = _rel.multiplyMatrices(_inv, m.matrixWorld), flip = M.determinant() < 0, g = m.geometry, pa = g.attributes.position, ix = g.index, vo = P[side].length / 3;
+    for (let i = 0; i < pa.count; i++) { _p.fromBufferAttribute(pa, i).applyMatrix4(M); P[side].push(_p.x, _p.y, _p.z); }
+    const cnt = ix ? ix.count : pa.count;
+    for (let t = 0; t < cnt; t += 3) { const a = ix ? ix.getX(t) : t, b = ix ? ix.getX(t + 1) : t + 1, d = ix ? ix.getX(t + 2) : t + 2; I[side].push(vo + a, vo + (flip ? d : b), vo + (flip ? b : d)); }
+    m.castShadow = false;
+  }
+  const out = [];
+  for (let s = 0; s < 2; s++) if (I[s].length) {
+    const pos = new Float32Array(P[s]); let idx = new Uint32Array(I[s]);
+    if (MeshoptSimplifier.supported && idx.length > 900 && err > 0) try { const [o] = MeshoptSimplifier.simplify(idx, pos, 3, 3, err / k, ['ErrorAbsolute']); if (o.length >= 3) idx = o; } catch (e) {}
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? idx : Uint16Array.from(idx), 1)); geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, SHADOW_MATS[s]); m.castShadow = true; m.receiveShadow = false; m.name = 'sombra'; group.add(m); out.push(m);
+  }
+  return out;
 }
