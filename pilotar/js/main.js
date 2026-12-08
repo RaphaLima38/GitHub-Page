@@ -1,14 +1,14 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.8';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.8';
-import { World, LADDER } from './render.js?v=4.8';
-import { Snd } from './audio.js?v=4.8';
-import { CARS, carById } from './cars.js?v=4.8';
-import { GRIP, coastY, riverX } from './cidade.js?v=4.8';
-import { Net } from './net.js?v=4.8';
-import { Painel } from './painel.js?v=4.8';
-import { FINISH } from './gfx.js?v=4.8';
-import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.8';
-const VER = '4.8';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.9';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.9';
+import { World, LADDER } from './render.js?v=4.9';
+import { Snd } from './audio.js?v=4.9';
+import { CARS, carById } from './cars.js?v=4.9';
+import { GRIP, coastY, riverX } from './cidade.js?v=4.9';
+import { Net } from './net.js?v=4.9';
+import { Painel } from './painel.js?v=4.9';
+import { FINISH } from './gfx.js?v=4.9';
+import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.9';
+const VER = '4.9';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -247,9 +247,10 @@ function toMenu() { if (state.online) { Net.send({ t: 'menu' }); state.online = 
 
 // ---------------------------------------------------------------- colisões
 // n aponta para dentro do obstáculo; (ovx, ovy) = velocidade do obstáculo (carro do trânsito)
-function hitWall(c, px, py, nx, ny, pen, sc, ovx = 0, ovy = 0) {
+function hitWall(c, px, py, nx, ny, pen, sc, ovx = 0, ovy = 0, shape = 'wall') {
   c.x -= nx * pen; c.y -= ny * pen;
   let [vpx, vpy] = c.pointVel(px, py); vpx -= ovx; vpy -= ovy; const vn = vpx * nx + vpy * ny; if (vn <= 0) return 0;
+  if (vn > 2 && c.onHit) c.onHit(px, py, nx, ny, vn, shape);   // amassa (dano.js)
   const IZ = c.s.iz * 2.5, rx = px - c.x, ry = py - c.y, rn = rx * ny - ry * nx;
   const j = 1.12 * vn / (1 / c.s.m + rn * rn / IZ); c.impulse(px, py, -j * nx, -j * ny, IZ);
   const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty, rt = rx * ty - ry * tx;
@@ -282,7 +283,8 @@ function boxHit(c, o, sc, ovx, ovy) {
   if (mine) {   // face do carro bateu: o canto do obstáculo mais enfiado no carro
     for (const [p, q] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) { const x = o.x + p * o.hx * o.c - q * o.hy * o.s, y = o.y + p * o.hx * o.s + q * o.hy * o.c, d = x * nx + y * ny; if (d < bd) { bd = d; px = x; py = y; } }
   } else for (const [x, y] of c.points()) { const d = x * nx + y * ny; if (d > bd) { bd = d; px = x; py = y; } }
-  return hitWall(c, px, py, nx, ny, min, sc, ovx, ovy);
+  if (o.brk) { const [vx, vy] = c.pointVel(px, py); if (smash(c, o, px, py, nx, ny, vx * nx + vy * ny, sc)) return 0; }
+  return hitWall(c, px, py, nx, ny, min, sc, ovx, ovy, ovx || ovy || o.car ? 'car' : 'wall');
 }
 function circleHit(c, o, sc) {
   const co = Math.cos(c.h), si = Math.sin(c.h), hl = c.s.hl, hw = c.s.hw, dx = o.x - c.x, dy = o.y - c.y;
@@ -291,13 +293,32 @@ function circleHit(c, o, sc) {
   let nlx, nly, pen, plx = qx, ply = qy;
   if (d2 > 1e-6) { const d = Math.sqrt(d2); nlx = ex / d; nly = ey / d; pen = o.r - d; }
   else { const fx = hl - Math.abs(lx), fy = hw - Math.abs(ly); if (fx < fy) { nlx = Math.sign(lx) || 1; nly = 0; pen = fx + o.r; plx = nlx * hl; } else { nlx = 0; nly = Math.sign(ly) || 1; pen = fy + o.r; ply = nly * hw; } }
-  hitWall(c, c.x + plx * co - ply * si, c.y + plx * si + ply * co, nlx * co - nly * si, nlx * si + nly * co, pen, sc);
+  const px = c.x + plx * co - ply * si, py = c.y + plx * si + ply * co, nx = nlx * co - nly * si, ny = nlx * si + nly * co;
+  if (o.brk) { const [vx, vy] = c.pointVel(px, py); if (smash(c, o, px, py, nx, ny, vx * nx + vy * ny, sc)) return; }
+  hitWall(c, px, py, nx, ny, pen, sc, 0, 0, o.r < 0.6 ? 'pole' : 'wall');
+}
+// o que quebra (poste, semáforo, placa, árvore, banco): acima da velocidade de quebra arranca e vira destroço (destroco.js);
+// o carro perde só o que passou para o objeto (mais a energia de arrancar) e segue
+const SMASH = { peca: [0.5, 'cone', 2], poste: [0.45, 'wall', 1.5], semaforo: [0.45, 'wall', 1.5], placa: [0.5, 'cone', 2], arvore: [0.4, 'wood', 5], banco: [0.5, 'wood', 3] };
+function smash(c, o, px, py, nx, ny, vn, sc) {
+  if (vn < o.brk || o.dead) return false;
+  o.dead = true;
+  const M = c.s.m, m = o.m, dv = Math.min(vn, vn * m / (m + M) + o.brk * 0.25);
+  c.impulse(px, py, -dv * M * nx, -dv * M * ny, c.s.iz * 2.5);
+  if (c.onHit) c.onHit(px, py, nx, ny, Math.min(vn, dv * 2.5 + 2), o.kind === 'banco' ? 'wall' : 'pole');   // (o poste cedeu: amassa menos que parede)
+  const fx = world.cityFx, parts = fx && fx.breakProp && o.src ? fx.breakProp(o.src) : null, [cmK, snd, roll] = SMASH[o.kind] || [0.5, 'wall', 1.5];
+  if (parts && world.debris) { const vo = (vn - dv) * 1.15 + 1; world.debris.spawn(parts, { m, kind: o.kind, cmK, roll, p: [px, py, (c.z || 0) + 0.55], pv: [nx * vo, ny * vo, vo * 0.05] }); }
+  const p0 = state.cars[0], d = p0 ? Math.hypot(p0.x - px, p0.y - py) : 0, k = sc === false ? Math.max(0, 1 - d / 60) : 1;
+  if (k > 0) Snd.hit(Math.min(14, vn) * k, snd);
+  if (sc !== false) { world.shake = Math.min(1.2, vn * 0.05); buzz(Math.min(60, vn * 4)); if (sc) sc.crash(); }
+  return true;
 }
 function collideCity(c, sc) {
   const T = state.T;
   wallSegs(c, T.wallsFor ? T.wallsFor(c) : T.walls, sc);
   let wd = 99;
   for (const o of T.near(c.x, c.y)) {
+    if (o.dead) continue;
     if (o.z1 != null && (c.z < o.z0 - 0.6 || c.z > o.z1)) continue;
     const dx = o.x - c.x, dy = o.y - c.y, R = o.r != null ? o.r : (o.R || (o.R = Math.hypot(o.hx, o.hy)));
     const dd = Math.sqrt(dx * dx + dy * dy) - R; if (dd < wd) wd = dd;
@@ -307,8 +328,12 @@ function collideCity(c, sc) {
   for (const L of T.lanes) for (const a of L.cars) {
     if (a.c) continue;   // (carro comum de verdade: bate pela física, em aiHook)
     const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 42 || Math.abs((a.z || 0) - c.z) > 2) continue;
-    const vn = boxHit(c, { x: a.x, y: a.y, hx: (a.len || 4.4) / 2, hy: 0.92, c: a.co, s: a.si }, sc, a.v * a.co, a.v * a.si);
+    const vn = boxHit(c, { x: a.x, y: a.y, hx: (a.len || 4.4) / 2, hy: 0.92, c: a.co, s: a.si, car: 1 }, sc, a.v * a.co, a.v * a.si);
     if (vn > 1.5) { a.stun = Math.max(a.stun, 2.5 + vn * 0.15); a.v *= 0.4; }
+  }
+  if (T.traffic) for (const p of T.traffic.parked) {   // estacionado dormindo (sem física ainda): bate como caixa
+    if (p.c) continue; const dx = p.x - c.x, dy = p.y - c.y; if (dx * dx + dy * dy > 42 || Math.abs((p.z || 0) - c.z) > 2) continue;
+    boxHit(c, { x: p.x, y: p.y, hx: (p.len || 4.4) / 2, hy: 0.92, c: p.co, s: p.si, car: 1 }, sc, 0, 0);
   }
   const sf = T.surfAt(c.x, c.y, c.z);
   c.surface = GRIP[sf] * (state.wet ? (sf === 1 || sf === 2 ? 0.8 : 0.9) : 1); c.offroad = sf === 0 || sf === 4 ? 1 : 0;
@@ -351,6 +376,7 @@ function aiHook(P, h) {
 function aiWorld(c) {
   const T = state.T; wallSegs(c, T.wallsFor ? T.wallsFor(c) : T.walls, false);
   for (const o of T.near(c.x, c.y)) {
+    if (o.dead) continue;
     if (o.z1 != null && (c.z < o.z0 - 0.6 || c.z > o.z1)) continue;
     const dx = o.x - c.x, dy = o.y - c.y, R = o.r != null ? o.r : (o.R || (o.R = Math.hypot(o.hx, o.hy)));
     if (Math.sqrt(dx * dx + dy * dy) - R > 2.8) continue;
@@ -381,6 +407,7 @@ function carCar(a, b, onlyA, who) {
   const IH = a.s.iz * 2.2, ra = (cp[0] - a.x) * ny - (cp[1] - a.y) * nx, rb = (cp[0] - b.x) * ny - (cp[1] - b.y) * nx;
   const j = -1.2 * vn / (2 / a.s.m + ra * ra / IH + rb * rb / IH);
   a.impulse(cp[0], cp[1], -j * nx, -j * ny, IH); if (!onlyA) b.impulse(cp[0], cp[1], j * nx, j * ny, IH);
+  if (-vn > 2) { if (a.onHit) a.onHit(cp[0], cp[1], nx, ny, -vn, 'car'); if (b.onHit && !onlyA) b.onHit(cp[0], cp[1], -nx, -ny, -vn, 'car'); }   // amassa (dano.js)
   if (-vn > 2.5) {
     if (who === -1) { const d = Math.hypot(a.x - world.cam.x, a.y - world.cam.y); if (d < 90) Snd.hit(-vn * clamp(1.4 - d / 70, 0.15, 1), 'car'); return; }   // dois carros comuns
     if (who == null || who === 0 || !state.two) world.shake = Math.min(1.4, -vn * 0.12);
@@ -431,6 +458,10 @@ function update(dt) {
   }
   if (rem && cones.length) coneHits(cs[1]);
   if (T.city) T.step(T, dt, cs);
+  if (world.debris && world.debris.list.length) {   // destroços: batem nos carros com física (jogadores e trânsito de verdade)
+    const dc = cs.slice(0, nl), R = T.traffic && T.traffic.R; if (R) { for (const a of R.phys) dc.push(a.c); for (const a of R.pphys) dc.push(a.c); }
+    world.debris.step(dt, dc);
+  }
   cs.forEach((c, i) => {
     if (i >= nl) { if (rem) tireFx(c, dt, false); return; }
     const sc = state.scores[i];
@@ -1201,7 +1232,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.8.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.9.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1213,6 +1244,7 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
 (async () => {
   try {
     world = new World($('game'), opt.quality); setZoom();
+    world.onDebris = (b, v, x, y) => { const p = state.cars[0], k = p ? Math.max(0, 1 - Math.hypot(p.x - x, p.y - y) / 50) : 1; if (k > 0) Snd.hit(Math.min(10, v * Math.min(1, b.m / 150)) * k, SMASH[b.kind] ? SMASH[b.kind][1] : 'wall'); };   // destroço batendo no chão
     world.onBoom = (c, M) => {   // estrondo: do jogador na hora; do Uno com escada do trânsito, chega com o atraso do som (343 m/s)
       const i = state.cars.indexOf(c), p = state.cars[0];
       if (i >= 0) { Snd.boom(1, state.two ? (i ? 0.5 : -0.5) : 0); buzz(400); if (i === 0 || !state.two) msg('BARREIRA DO SOM!', 1.6, true); return; }
@@ -1233,6 +1265,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   adminSync(); buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v4.8');
+  console.info('PILOTAR v4.9');
   requestAnimationFrame(frame);
 })();

@@ -311,7 +311,8 @@ export class LampSystem {
     }
     const W = Math.max(2, Math.ceil(sx / ts)), H = Math.max(2, Math.ceil(sz / ts)), E = new Float32Array(W * H);
     const lamps = this.period ? [-1, 0, 1, 2].flatMap(k => def.list.map(l => [l[0] + k * this.period, l[1], l[2], l[3] + k * this.period, l[4]])) : def.list;
-    for (const [hx, hy, hz, tx, tz] of lamps) {
+    // luz de um poste no mapa (fn recebe o índice do pixel e a luz; janela i0..j1 devolvida para quem refaz um pedaço)
+    const splat = this.splat = ([hx, hy, hz, tx, tz], fn) => {
       let dx = hx - tx, dy = hy, dz = hz - tz; const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
       const i0 = Math.max(0, Math.floor((hx - cut - x0) / ts)), i1 = Math.min(W - 1, Math.ceil((hx + cut - x0) / ts));
       const j0 = Math.max(0, Math.floor((hz - cut - z0) / ts)), j1 = Math.min(H - 1, Math.ceil((hz + cut - z0) / ts));
@@ -320,11 +321,13 @@ export class LampSystem {
         if (d >= cut) continue;
         const sp = sstep(coneCos, penCos, (lx * dx + ly * dy + lz * dz) / d); if (sp <= 0) continue;
         const q = 1 - (d / cut) ** 4;
-        E[j * W + i] += I * (ly / d) * sp * q * q / Math.max(d ** dk, 0.01);
+        fn(j * W + i, I * (ly / d) * sp * q * q / Math.max(d ** dk, 0.01));
       }
-    }
+    };
+    for (const l of lamps) splat(l, (k, e) => { E[k] += e; });
     let mx = 1e-6; for (const v of E) mx = Math.max(mx, v);
-    const D = new Uint8Array(W * H); for (let k = 0; k < E.length; k++) D[k] = Math.round(Math.sqrt(E[k] / mx) * 255);
+    const D = this.D = new Uint8Array(W * H); for (let k = 0; k < E.length; k++) D[k] = Math.round(Math.sqrt(E[k] / mx) * 255);
+    this.mx = mx;
     const tex = this.tex = new THREE.DataTexture(D, W, H, THREE.RedFormat, THREE.UnsignedByteType);
     tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.wrapS = this.period ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping; tex.needsUpdate = true;
     this.U = {
@@ -355,6 +358,7 @@ export class LampSystem {
       for (let k = 0; k < this.K; k++) if (!this.slot[k] || !keep.has(this.slot[k][2])) { this.slot[k] = null; free.push(k); }
       const used = new Set(this.slot.filter(Boolean).map(s => s[2]));
       for (const b of best) if (!used.has(b[2])) { const k = free.shift(); if (k === undefined) break; this.slot[k] = b; this.assign(k, b[0]); }
+      for (const k of free) if (!this.slot[k]) { this.lights[k].intensity = 0; this.U.uLp.value[k].w = 0; }   // (sobrou: poste derrubado)
       // sombras: os mais próximos (encaixes de sombra trocam de poste se outro ficou mais perto)
       if (this.KS) {
         const order = this.slot.map((s, k) => [k, s ? s[1] : 1e12]).sort((a, b) => a[1] - b[1]).slice(0, this.KS).map(a => a[0]);
@@ -371,6 +375,13 @@ export class LampSystem {
     L.position.set(hx, hy + by, hz); L.target.position.set(tx, by, tz); L.target.updateMatrixWorld(); L.updateMatrixWorld();
     L.intensity = this.I; if (L.castShadow) L.shadow.needsUpdate = true;
     this.U.uLp.value[k].set(hx, hy + by, hz, 1); this.U.uLd.value[k].set(hx - tx, hy, hz - tz).normalize();
+  }
+  // poste derrubado: apaga (sai do mapa de luz e das luzes de verdade)
+  kill(l) {
+    if (this.period || !this.list.includes(l)) return;
+    this.list = this.list.filter(x => x !== l); this.t = 0;
+    const D = this.D, mx = this.mx; this.splat(l, (k, e) => { const v = (D[k] / 255) ** 2 * mx - e; D[k] = v > 0 ? Math.round(Math.sqrt(v / mx) * 255) : 0; });
+    this.tex.needsUpdate = true;
   }
   setShadows(on) { for (let k = 0; k < this.KS; k++) this.lights[k].castShadow = on; }
   dispose() { this.tex.dispose(); for (const L of this.lights) { if (L.shadow.map) L.shadow.map.dispose(); L.removeFromParent(); L.target.removeFromParent(); } }

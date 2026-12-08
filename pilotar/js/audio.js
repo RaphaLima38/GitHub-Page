@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.8', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.9', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
     const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
@@ -345,7 +345,11 @@ export const Snd = {
     const s = ctx.createBufferSource(); s.buffer = this.noise; const f = this.filter('lowpass', kind === 'cone' ? 1800 : 1100 + v * 2500, 0.8), g = ctx.createGain();
     g.gain.setValueAtTime((kind === 'cone' ? 0.25 : 0.7) * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'cone' ? 0.08 : 0.22));
     s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random()); s.stop(t + 0.3);
-    if (kind !== 'cone' && v > 0.25) for (const [fr, d] of [[523, 0.5], [1187, 0.35], [1994, 0.25], [2870, 0.18]]) {
+    if (kind === 'wood') for (const dt of [0, 0.035 + Math.random() * 0.03, 0.09 + Math.random() * 0.05]) {   // madeira: estalos (lascas)
+      const n = ctx.createBufferSource(); n.buffer = this.noise; const bp = this.filter('bandpass', 1800 + Math.random() * 1600, 1.4), ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.55 * v * (dt ? 0.6 : 1), t + dt); ng.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.05); n.connect(bp); bp.connect(ng); ng.connect(out); n.start(t + dt, Math.random()); n.stop(t + dt + 0.07);
+    }
+    if (kind !== 'cone' && kind !== 'wood' && v > 0.25) for (const [fr, d] of [[523, 0.5], [1187, 0.35], [1994, 0.25], [2870, 0.18]]) {
       const m = ctx.createOscillator(), mg = ctx.createGain(); m.type = 'triangle'; m.frequency.value = fr * (0.97 + Math.random() * 0.06);
       mg.gain.setValueAtTime(0.06 * v, t); mg.gain.exponentialRampToValueAtTime(0.0005, t + d); m.connect(mg); mg.connect(out); m.start(t); m.stop(t + d + 0.02);
     }

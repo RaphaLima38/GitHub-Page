@@ -2,14 +2,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=4.8';
-import { buildCity4 } from './cidade3d.js?v=4.8';
-import { buildHighway } from './estrada3d.js?v=4.8';
-import { ExhaustFx } from './flames.js?v=4.8';
-import { Sonic } from './sonico.js?v=4.8';
-import * as G from './gfx.js?v=4.8';
-import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.8';
-import { fleetDefs } from './frota.js?v=4.8';
+import { rng } from './tracks.js?v=4.9';
+import { buildCity4 } from './cidade3d.js?v=4.9';
+import { buildHighway } from './estrada3d.js?v=4.9';
+import { ExhaustFx } from './flames.js?v=4.9';
+import { Sonic } from './sonico.js?v=4.9';
+import { Debris } from './destroco.js?v=4.9';
+import { CarDamage } from './dano.js?v=4.9';
+import * as G from './gfx.js?v=4.9';
+import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.9';
+import { fleetDefs } from './frota.js?v=4.9';
 // pintura com verniz dos carros da frota: a mesma máscara (só a lata pinta; o verniz também só nela)
 const fleetPaint = m => { const p = maskPaint(G.paintMat(m)); p.metalness = m.metalness; p.roughness = m.roughness; p.clearcoatMap = m.roughnessMap; return p; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -257,6 +259,9 @@ export class World {
     this.skids = new Skids(S, Q.skids);
     const sq = LADDER[this.lvl].smoke;
     this.smoke = new Smoke(S, sq && RANK[sq] < RANK[Q.smoke] ? sq : Q.smoke, th, this.camera);
+    // destroços do cenário (cidade): o que a batida arranca cai e rola
+    this.debris = new Debris(S, T.ground ? (x, y, z) => T.ground(x, y, z) : () => 0, this.smoke);   // (também as peças dos carros)
+    if (this.debris) this.debris.onImpact = (b, v, x, y) => { if (this.onDebris) this.onDebris(b, v, x, y); };
     // pós-processamento (Alta e Ultra): brilho de dia só nos reflexos fortes do sol na lataria e nas poças, à noite nas luzes
     if (this.post) this.post.setGrade(G.gradeKey(T.theme, th), th.bloom || 0.3, th.bloom ? 0.92 : 5);
     this.cam.init = false;
@@ -454,6 +459,7 @@ export class World {
     G.mergeRigid(model); G.shadowProxy(model);
     for (const p of pivots) { const st = new Set([p.spin]); G.mergeRigid(p.spin); G.mergeRigid(p.steer, st); G.shadowProxy(p.spin); G.shadowProxy(p.steer, st); }
     const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
+    v.dmg = new CarDamage(v, d, { debris: this.debris, smoke: this.smoke });   // amassa, solta peça (dano.js)
     // chamas do escape (jato animado, faíscas e clarão à noite)
     const outs = (Array.isArray(L.exhaust[0]) ? L.exhaust : [L.exhaust]).map(e => new THREE.Vector3(e[0], e[1], -car.s.b - e[2]));
     v.fx = new ExhaustFx(this.scene, root, outs, { q: this.q, n: this.Q.flames, night: !!(this.theme.lamps || this.T.theme === 'noite' || this.T.theme === 'tunel'), size: outs.length > 1 ? 0.85 : 1.15 });
@@ -479,6 +485,7 @@ export class World {
 
   syncCar(v, dt) {
     const c = v.car;
+    if (v.dmg) v.dmg.update(dt);
     v.root.position.set(c.x, 0, c.y); v.root.rotation.y = Math.PI / 2 - c.h;
     // relevo: a raiz fica no plano do chão sob o carro (no pulo a sombra fica lá embaixo); a carroceria sobe/desce e
     // inclina com o que sobra da suspensão; cada roda acompanha o seu canto
@@ -497,7 +504,8 @@ export class World {
     v.sx = (v.sx || 0) + (-clamp(c.ax || 0, -15, 15) * su[3] * kd - (v.sx || 0)) * Math.min(1, dt * 14); v.body.rotation.x = v.sx + hp;
     v.sz = (v.sz || 0) + (-c.ay * su[2] * kd - (v.sz || 0)) * Math.min(1, dt * 14); v.body.rotation.z = v.sz + hr;
     for (const p of v.pivots) {
-      if (p.front) p.steer.rotation.y = -c.delta;
+      if (p.front) p.steer.rotation.y = -c.delta; else if (p.toe) p.steer.rotation.y = p.toe;
+      if (p.bend) p.steer.rotation.z = p.bend;   // (roda entortada na batida)
       p.spin.rotation.x = p.driven ? c.wheelSpin : c.wheelRoll;
     }
     const bv = c.body()[0], br = c.input.brake && bv > 0.5 || c.input.gas && bv < -0.8 || c.input.hb;   // de ré, o acelerador é o freio
@@ -506,7 +514,7 @@ export class World {
       const b = v.beam, U = this.hlU, ch = Math.cos(c.h), sh = Math.sin(c.h), P = U.uHp.value, D = U.uHd.value, C = U.uHc.value;
       for (let k = 0; k < 3; k++) {
         const lx = k < 2 ? (k ? -b.xo : b.xo) : 0, lz = k < 2 ? b.zf : b.zr, x = c.x + lx * sh + lz * ch, z = c.y - lx * ch + lz * sh;
-        if (k < 2) { P[b.i + k].set(x, b.H.near, z, b.H.R); D[b.i + k].set(ch, b.H.sp, sh, 0.3); C[b.i + k].copy(b.gc).setW(gy); }
+        if (k < 2) { P[b.i + k].set(x, b.H.near, z, b.H.R); D[b.i + k].set(ch, b.H.sp, sh, 0.3); C[b.i + k].copy(b.gc).setW(gy); if (v.hlOff && v.hlOff[k]) C[b.i + k].set(0, 0, 0, gy); }
         else { b.tl += ((br ? 1 : 0.3) - b.tl) * Math.min(1, dt * 14); P[b.i + k].set(x, 0.02, z, 3.4); D[b.i + k].set(-ch, 0.35, -sh, b.bw * 0.45); C[b.i + k].set(3.4 * b.tl, 0.15 * b.tl, 0.05 * b.tl, gy); }
       }
     }

@@ -3,10 +3,10 @@
 // objetos repetidos (postes, árvores, semáforos, carros parados) viram instâncias. As texturas são desenhadas aqui.
 // Mundo: x para a direita, y para baixo (planta); altura z. No three.js: (x, z, y).
 import * as THREE from 'three';
-import { lowCar, lowCarLights } from './carro3d.js?v=4.8';
-import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.8';
-import { SHADOW_MATS, blobTex } from './gfx.js?v=4.8';
-import { FleetView } from './frota3d.js?v=4.8';
+import { lowCar, lowCarLights } from './carro3d.js?v=4.9';
+import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.9';
+import { SHADOW_MATS, blobTex } from './gfx.js?v=4.9';
+import { FleetView } from './frota3d.js?v=4.9';
 
 const TILE = 200, NX = Math.ceil(CW / TILE), NY = Math.ceil(CH / TILE);
 const rngf = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -419,7 +419,11 @@ function makeBuilder(W, T, M, PG, opt) {
     if (k === 'rua' || k === 'ind' || k === 'serra') { for (const sg of [-1, 1]) line(p, Fr, sg * 0.13, 0.1, PAINT_Y); }
     if (k === 'resid') line(p, Fr, 0, 0.12, PAINT_Y, 3, 4);
     if (k === 'serra') for (const sg of [-1, 1]) line(p, Fr, sg * (K.hw - 0.25), 0.12, PAINT_W);
-    if (K.pk) for (const sg of [-1, 1]) line(p, Fr, sg * (K.hw - K.pk), 0.1, PAINT_W, 1.2, 4.2);
+    if (K.pk) for (const sg of [-1, 1]) {   // faixa de estacionamento: linha contínua e as vagas (6,4 m) marcadas até o meio-fio
+      line(p, Fr, sg * (K.hw - K.pk), 0.1, PAINT_W);
+      const o0 = sg > 0 ? K.hw - K.pk : -K.hw + 0.15, o1 = sg > 0 ? K.hw - 0.15 : -(K.hw - K.pk);
+      for (let s = e.tA + 12 - 3.2; s <= e.L - e.tB - 12 + 3.3; s += 6.4) if (s >= sa && s <= sb) strip(p, [frameAt(e, s - 0.06), frameAt(e, s + 0.06)], o0, o1, 0.02, 0, PAINT_W);
+    }
     if (K.med) for (const sg of [-1, 1]) { line(p, Fr, sg * (K.med / 2 + 0.25), 0.1, PAINT_Y); for (let q = 1; q < K.lanes[0]; q++) line(p, Fr, sg * (K.med / 2 + q * K.lw), 0.12, PAINT_W, 3, 6); if (k === 'anel') line(p, Fr, sg * (K.hw - 0.3), 0.12, PAINT_W); }
     // lombada (faixas amarelas por cima) e faixa elevada (zebra em cima)
     for (const f of e.feat) {
@@ -629,6 +633,7 @@ function makeHouses(T, low) {
 // ---------------------------------------------------------------- a cidade: blocos sob demanda, água, chafariz, barcos, postes acesos
 export function buildCity4(W, T, helpers) {
   const S = W.scene, th = W.theme, night = !!th.lamps, Q = W.Q, low = Q.r < 2, t0 = performance.now();
+  for (const o of T.obstacles) if (o.dead) { o.dead = false; if (o.src) o.src.broken = false; }   // (corrida nova: cenário inteiro de novo)
   const X = textures(W, helpers), M = materials(W, X), PG = protos(low);
   if (!low) PG.crown0 = helpers.crownGeo(Q.r >= 3 ? 1 : 0); PG.crown0.userData.shared = true;   // (copa: 320 triângulos no Alto e Ultra, 80 no Médio, 20 no Baixo)
   if (!T.graph.ringed) { rings(T); T.graph.ringed = true; }
@@ -673,11 +678,14 @@ export function buildCity4(W, T, helpers) {
   // ------------------------------------------------ objetos repetidos de um bloco (instâncias)
   const M4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   const mat4 = (x, y, z, a, sx = 1, sy = 1, sz = 1) => M4.compose(V.set(x, z, y), QQ.setFromAxisAngle(UP, -a), SC.set(sx, sy, sz));
-  const inst = (g, geo, mat, list, fn, shadow = true) => { if (!list.length) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((o, i) => fn(o, i, m)); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.castShadow = false; if (shadow && !low && SHI) SHI.push(m); m.receiveShadow = !low; m.computeBoundingSphere(); g.add(m); return m; };
+  // (cada objeto guarda onde foi desenhado (_ins: [desenho, índice]) para sumir quando quebra; o quebrado já nasce sumido)
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), srcOf = o => Array.isArray(o) && o[3] && typeof o[3] === 'object' ? o[3] : o;
+  const inst = (g, geo, mat, list, fn, shadow = true) => { if (!list.length) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((o, i) => { fn(o, i, m); const q = srcOf(o); if (q._ins) q._ins.push([m, i]); if (q.broken) m.setMatrixAt(i, ZERO); }); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.castShadow = false; if (shadow && !low && SHI) SHI.push(m); m.receiveShadow = !low; m.computeBoundingSphere(); g.add(m); return m; };
   let SHI = null;   // objetos repetidos do bloco que fazem sombra (vão para a sombra do bloco)
   const LC = [C(0xff2a1a), C(0xffb31a), C(0x22ff77)];
   function props(t, g) {
     const gz = H.gz;
+    for (const L of [t.lamps, t.lights, t.stops, t.trees, t.benches]) for (const o of L) o._ins = [];
     inst(g, PG.pole, M.metal, t.lamps, (l, i, m) => m.setMatrixAt(i, mat4(l.x, l.y, l.z, l.a)));
     inst(g, PG.head, M.lampHead, t.lamps, (l, i, m) => m.setMatrixAt(i, mat4(l.x, l.y, l.z, l.a)), false);
     const dm = t.deck.filter(l => l.mid), ds = t.deck.filter(l => !l.mid);
@@ -707,7 +715,6 @@ export function buildCity4(W, T, helpers) {
     inst(g, PG.crown1, M.crown, tr[1], (x, i, m) => { m.setMatrixAt(i, mat4(x[0], x[1], z[1][i], rr() * 6, x[2], x[2] * 1.1, x[2])); m.setColorAt(i, col.setHSL(0.3 + rr() * 0.06, 0.35 + rr() * 0.15, (0.13 + rr() * 0.06) * sc())); });
     inst(g, PG.palmTrunk, M.bark, tr[2], (x, i, m) => m.setMatrixAt(i, mat4(x[0], x[1], z[2][i], 0, x[2], 7 * x[2], x[2])));
     inst(g, PG.crown2, M.palm, tr[2], (x, i, m) => { m.setMatrixAt(i, mat4(x[0], x[1], z[2][i] + 7 * x[2], rr() * 6, x[2], x[2], x[2])); m.setColorAt(i, col.setHSL(0.22 + rr() * 0.05, 0.45, (0.24 + rr() * 0.06) * sc())); });
-    inst(g, PG.car, M.car, t.parked, (p, i, m) => { m.setMatrixAt(i, mat4(p.x, p.y, p.z, p.a)); m.setColorAt(i, col.set(p.col)); });
     inst(g, PG.bench, M.wood, t.benches, (b, i, m) => m.setMatrixAt(i, mat4(b.x, b.y, 0.15, b.a)));
   }
 
@@ -743,8 +750,17 @@ export function buildCity4(W, T, helpers) {
   // de 50 m — um desenho por pedaço, só na passada da sombra (antes era um por material e por objeto repetido)
   const CS = 50, CN = TILE / CS, SM4 = new THREE.Matrix4(), SV = new THREE.Vector3();
   function shadowChunks(t, g, cast, ins) {
-    const C = new Map();
-    const add = (pos, idx, side) => {
+    const C = new Map(), add = chunkAdd(t, C);
+    for (const [p, i, side] of cast) add(p, i, side);
+    for (const ch of C.values()) { ch.np = ch.p.length; ch.ni = ch.i.length; }   // (fim da parte fixa: os objetos repetidos podem ser refeitos)
+    insChunks(ins, add);
+    const sg = new THREE.Group(); sg.visible = false; g.add(sg); g.userData.sg = sg; g.userData.ins = ins;   // só aparece na passada da sombra
+    for (const [k, ch] of C) {
+      const m = new THREE.Mesh(chunkGeo(ch), SHADOW_MATS[k & 1]); m.castShadow = true; m.receiveShadow = false; m.name = 'sombra'; m.userData.ch = [k, ch.np ?? 0, ch.ni ?? 0]; sg.add(m);
+    }
+  }
+  function chunkAdd(t, C) {
+    return (pos, idx, side) => {
       const nv = pos.length / 3, rk = new Int32Array(nv).fill(-1), ri = new Int32Array(nv);
       let ch = null, kc = -1;
       const put = v => { if (rk[v] !== kc) { rk[v] = kc; ri[v] = ch.p.length / 3; ch.p.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); } ch.i.push(ri[v]); };
@@ -755,21 +771,33 @@ export function buildCity4(W, T, helpers) {
         put(a); put(b); put(c);
       }
     };
-    for (const [p, i, side] of cast) add(p, i, side);
+  }
+  function chunkGeo(ch) {
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(ch.p, 3));
+    geo.setIndex(ch.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(ch.i, 1) : new THREE.Uint16BufferAttribute(ch.i, 1)); geo.computeBoundingSphere(); return geo;
+  }
+  // sombra refeita (algo quebrou): a parte fixa de cada pedaço fica, os objetos repetidos entram de novo (o quebrado não)
+  function reshadow(t) {
+    const g = t.group, sg = g && g.userData.sg; if (!sg) return;
+    const C = new Map(), byK = new Map();
+    for (const m of sg.children) { const [k, np, ni] = m.userData.ch, a = m.geometry; byK.set(k, m); C.set(k, { p: Array.from(a.attributes.position.array.subarray(0, np)), i: Array.from(a.index.array.subarray(0, ni)), np, ni }); }
+    insChunks(g.userData.ins, chunkAdd(t, C));
+    for (const [k, ch] of C) {
+      let m = byK.get(k);
+      if (!m) { m = new THREE.Mesh(undefined, SHADOW_MATS[k & 1]); m.castShadow = true; m.name = 'sombra'; m.userData.ch = [k, 0, 0]; m.matrixAutoUpdate = false; sg.add(m); }
+      else m.geometry.dispose();
+      m.geometry = chunkGeo(ch);
+    }
+  }
+  function insChunks(ins, add) {
     for (const m of ins) {
       const geo = m.geometry, pa = geo.attributes.position, n = pa.count, side = m.material.side === THREE.FrontSide ? 0 : 1, tmp = new Float32Array(n * 3);
       const idx = geo.index ? geo.index.array : Uint32Array.from({ length: n }, (_, k) => k), flip = [];
       for (let k = 0; k < m.count; k++) {
-        SM4.fromArray(m.instanceMatrix.array, k * 16);
+        SM4.fromArray(m.instanceMatrix.array, k * 16); const det = SM4.determinant(); if (det === 0) continue;   // (quebrado)
         for (let v = 0; v < n; v++) { SV.fromBufferAttribute(pa, v).applyMatrix4(SM4); tmp[v * 3] = SV.x; tmp[v * 3 + 1] = SV.y; tmp[v * 3 + 2] = SV.z; }
-        if (SM4.determinant() < 0) { if (!flip.length) for (let q = 0; q < idx.length; q += 3) flip.push(idx[q], idx[q + 2], idx[q + 1]); add(tmp, flip, side); } else add(tmp, idx, side);
+        if (det < 0) { if (!flip.length) for (let q = 0; q < idx.length; q += 3) flip.push(idx[q], idx[q + 2], idx[q + 1]); add(tmp, flip, side); } else add(tmp, idx, side);
       }
-    }
-    const sg = new THREE.Group(); sg.visible = false; g.add(sg); g.userData.sg = sg;   // só aparece na passada da sombra
-    for (const [k, ch] of C) {
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(ch.p, 3));
-      geo.setIndex(ch.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(ch.i, 1) : new THREE.Uint16BufferAttribute(ch.i, 1)); geo.computeBoundingSphere();
-      const m = new THREE.Mesh(geo, SHADOW_MATS[k & 1]); m.castShadow = true; m.receiveShadow = false; m.name = 'sombra'; sg.add(m);
     }
   }
   const diskJ = (b, x, y, z, r, seg, cl, jit, rr) => { const c0 = b.vert(x, y, z, 0, 1, 0, 0, 0, cl), k = b.v; for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2, R = r * (1 + (rr() - 0.5) * jit); b.vert(x + Math.cos(a) * R, y + Math.sin(a) * R, z, 0, 1, 0, 0, 0, cl); } for (let i = 0; i < seg; i++) b.tri(c0, k + i, k + (i + 1) % seg); };
@@ -811,7 +839,7 @@ export function buildCity4(W, T, helpers) {
   // postes acesos (luz de verdade nos mais perto, o resto no mapa de luz do chão); os do viaduto têm o mapa deles
   if (night) {
     const L = [];
-    for (const l of P.lamps) { const c = Math.cos(l.a), s = Math.sin(l.a); L.push([l.x + c * 1.85, 7.6, l.y + s * 1.85, l.x + c * 4.2, l.y + s * 4.2, undefined, l.z]); }
+    for (const l of P.lamps) { const c = Math.cos(l.a), s = Math.sin(l.a); L.push(l.L = [l.x + c * 1.85, 7.6, l.y + s * 1.85, l.x + c * 4.2, l.y + s * 4.2, undefined, l.z]); }
     W.lampDef = { list: L, color: th.lamps, angle: 1.15, pen: 0.3, cut: 28, E0: 4, decay: 1 };
     const D = [];
     for (const l of P.deckLamps) {
@@ -822,9 +850,9 @@ export function buildCity4(W, T, helpers) {
   }
 
   // ------------------------------------------------ trânsito: um desenho repetido para todos os carros (os longe ficam escondidos)
-  const TC = T.traffic ? T.traffic.cars : [];
+  const TC = T.traffic ? T.traffic.all || T.traffic.cars : [];   // (com os estacionados)
   if (TC.length && W.fleet) {   // os modelos da frota (pintura, rodas que viram, setas, freio, faróis)
-    fx.fleet = new FleetView(S, W.fleet, { max: Q.r >= 3 ? 64 : Q.r >= 2 ? 48 : 32, shadows: !low, paint: !!Q.paint, blob: blobTex(), night });
+    fx.fleet = new FleetView(S, W.fleet, { max: Q.r >= 3 ? 128 : Q.r >= 2 ? 96 : 64, shadows: !low, paint: !!Q.paint, blob: blobTex(), night });
     fx.cars = TC;
   } else if (TC.length) {
     const tm = fx.traffic = new THREE.InstancedMesh(PG.car, M.car, TC.length);
@@ -891,6 +919,23 @@ export function buildCity4(W, T, helpers) {
     for (const b of this.boats) { b.position.y = BEACH.sea + Math.sin(this.t * 1.3 + b.userData.ph) * 0.15; b.rotation.z = Math.sin(this.t * 0.9 + b.userData.ph) * 0.04; }
     for (const j of this.jets) { const s = 1 + Math.sin(this.t * 6) * 0.05; j.scale.set(s, 1 + Math.sin(this.t * 4.3 + j.position.x) * 0.08, s); }
   };
+  // algo do cenário quebrou: some do bloco (o desenho vira destroço: destroco.js) e a sombra do bloco é refeita logo depois
+  const resh = new Set(); let reshT = 0;
+  fx.breakProp = src => {
+    if (src.broken) return null; src.broken = true;
+    const t = at(src.x ?? src[0], src.y ?? src[1]), parts = [];
+    for (const [m, i] of src._ins || []) {
+      if (!t.group || m.parent !== t.group) continue;
+      const mm = new THREE.Matrix4(); m.getMatrixAt(i, mm);
+      parts.push({ geo: m.geometry, mat: m.material, m: mm, col: m.instanceColor ? new THREE.Color().fromArray(m.instanceColor.array, i * 3) : null });
+      m.setMatrixAt(i, ZERO); m.instanceMatrix.needsUpdate = true;
+    }
+    if (src.L && W.lampSys) W.lampSys.kill(src.L);
+    if (t.group) { resh.add(t); reshT = 0.35; }
+    return parts;
+  };
+  const up0 = fx.update;
+  fx.update = function (dt) { up0.call(this, dt); if (resh.size && (reshT -= dt) <= 0) { for (const t of resh) reshadow(t); resh.clear(); } };
   fx.update(0);
   fx.ms = performance.now() - t0;
   return fx;

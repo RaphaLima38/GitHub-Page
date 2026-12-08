@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=4.8';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=4.9';
 
 export const CARS = [
   {
