@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=3.9';
-import { buildCity } from './city3d.js?v=3.9';
-import { buildHighway } from './estrada3d.js?v=3.9';
-import { ExhaustFx } from './flames.js?v=3.9';
-import * as G from './gfx.js?v=3.9';
+import { rng } from './tracks.js?v=4.0';
+import { buildCity4 } from './cidade3d.js?v=4.0';
+import { buildHighway } from './estrada3d.js?v=4.0';
+import { ExhaustFx } from './flames.js?v=4.0';
+import * as G from './gfx.js?v=4.0';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z), V2 = new THREE.Vector2();
@@ -79,8 +79,8 @@ function noiseFill(x, w, h, base, amp, seed = 1) {
 // (s = escala da resolução; soft = sombra suave; shadows/bloom = liga/desliga; smoke = nível da fumaça)
 export const LADDER = [
   { s: 1, txt: 'qualidade cheia' },
-  { s: 1, soft: false, txt: 'sombras simples' },
-  { s: 0.85, soft: false, smoke: 'medio', txt: 'resolução 85%, sombras simples' },
+  { s: 0.85, aa: 4, txt: 'resolução 85%' },
+  { s: 0.85, aa: 4, soft: false, smoke: 'medio', txt: 'resolução 85%, sombras simples' },
   { s: 0.75, soft: false, bloom: false, smoke: 'medio', txt: 'resolução 75%, sombras simples, sem brilho' },
   { s: 0.75, shadows: false, bloom: false, smoke: 'baixo', txt: 'resolução 75%, sem sombras' },
   { s: 0.62, shadows: false, bloom: false, smoke: 'baixo', txt: 'resolução 62%, sem sombras' },
@@ -102,7 +102,7 @@ export class World {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 1, 1, 1500);
     this.pmrem = new THREE.PMREMGenerator(r);
-    this.cam = { x: 0, y: 0, h: 60, init: false };
+    this.cam = { x: 0, y: 0, h: 60, init: false }; this.cutU = G.cutUniforms();
     if (Q.post) this.post = new G.Post(r, Q.post);
     this.hlU = G.beamUniforms();   // facho dos faróis e lanternas no chão (ver G.HL_FRAG)
     this.resize();
@@ -123,14 +123,16 @@ export class World {
       if (this.sun) { this.sun.castShadow = sh; this.sun.shadow.mapSize.set(this.shadowSize(), this.shadowSize()); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
     }
     this.noBloom = L.bloom === false;
+    if (this.post) this.post.setSamples(Math.min(this.Q.post.samples, L.aa || 8));   // (Ultra: 8× → 4× já no primeiro alívio)
     this.resize();
   }
   shadowSize() { return LADDER[this.lvl].soft !== false ? this.Q.shadow : Math.min(1024, this.Q.shadow); }
-  // sombras dos postes e do farol: só com a sombra cheia (o primeiro degrau do alívio automático já as desliga)
+  // sombras dos postes: ficam enquanto houver sombra (só são refeitas quando passa carro perto); as do farol (refeitas
+  // todo quadro) saem junto com a sombra suave
   extraShadows() {
-    const on = this.renderer.shadowMap.enabled && LADDER[this.lvl].soft !== false;
+    const on = this.renderer.shadowMap.enabled, hl = on && LADDER[this.lvl].soft !== false;
     if (this.lampSys) this.lampSys.setShadows(on);
-    for (const v of this.cars || []) for (const L of v.heads || []) if (L.userData.sh) { L.castShadow = on; L.map = on ? G.beamTex() : null; }
+    for (const v of this.cars || []) for (const L of v.heads || []) if (L.userData.sh) { L.castShadow = hl; L.map = hl ? G.beamTex() : null; }
   }
   // carrega os modelos de todos os carros (progresso somado)
   async loadCars(defs, onProgress) {
@@ -152,7 +154,7 @@ export class World {
       if (L.paint.test(n) && this.Q.paint) o.material = swap(m, c => c, G.paintMat(m));
       else if (L.glass(n)) o.material = swap(m, c => { c.color.set(0x14171b); c.transparent = true; c.opacity = L.glassOpacity || 0.88; c.roughness = 0.12; c.metalness = 0.1; if (c.transmission) c.transmission = 0; });
       else if (L.brake.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xff1a0a); c.emissiveIntensity = 1.5; if (L.brakeSoft && c.map) c.emissiveMap = c.map; if (c.transmission) { c.transmission = 0; c.color.set(0x4a0303); c.opacity = 0.92; } c.userData.brake = true; });
-      else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xffffff); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
+      else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color((L.hl && L.hl.col) || G.HEADLIGHTS[(L.hl && L.hl.type) || 'led'].col); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
       else if (L.dark && L.dark.test(n)) o.material = swap(m, c => { c.color.set(L.darkColor || 0x141414); c.metalness = 0.55; c.roughness = 0.42; if (c.map) c.map = null; });   // peças pintadas de preto (ex.: ponteiras)
       else if (L.covers && L.covers.test(n)) o.material = swap(m, c => { c.transmission = 0; c.transparent = true; c.opacity = 0.3; c.metalness = 0.2; c.roughness = 0.08; c.depthWrite = false; });   // lentes dos faróis
     });
@@ -176,7 +178,9 @@ export class World {
     while (S.children.length) S.remove(S.children[0]);
     this.T = T; this.cars = []; this.dynamic = []; this.lampDef = null; this.cityFx = null;
     if (this.lampSys) { this.lampSys.dispose(); this.lampSys = null; }
-    this.night = !!(th.lamps || T.theme === 'noite' || T.theme === 'tunel'); this.hlN = 0; for (const c of this.hlU.uHc.value) c.set(0, 0, 0);
+    if (this.deckSys) { this.deckSys.dispose(); this.deckSys = null; }
+    this.lampDef = this.deckDef = null; this.patchOpt = null;
+    this.night = !!(th.lamps || T.theme === 'noite' || T.theme === 'tunel'); this.hlN = 0; for (const c of this.hlU.uHc.value) c.set(0, 0, 0, 0);
     S.background = new THREE.Color(th.sky); S.fog = new THREE.Fog(th.fog[0], th.fog[1], th.fog[2]);
     // reflexos: o céu do horário (com sol, nuvens e, à noite, os postes) desenhado uma vez
     if (this.skyTex) this.skyTex.dispose();
@@ -200,14 +204,18 @@ export class World {
     const tile = T.theme === 'tarde' ? 8 : 24;
     gTex.repeat.set((W + 400) / tile, (H + 400) / tile);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 400, H + 400), new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.95 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0, cy); ground.receiveShadow = true; ground.userData.ground = true; S.add(ground); this.ground = ground;
+    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, T.v4 ? -3.6 : 0, cy); ground.receiveShadow = true; ground.userData.ground = true; S.add(ground); this.ground = ground;
     if (T.hwy) this.cityFx = buildHighway(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
-    else if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
+    else if (T.v4) this.cityFx = buildCity4(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.arena) this.buildArena(T); else this.buildRoad(T);
     const Q = this.Q;
     // postes: luzes de verdade perto da câmera + mapa de luz de todos no chão
     if (this.lampDef) { this.lampSys = new G.LampSystem(S, this.lampDef, { K: Q.K, KS: Q.KS, map: Q.r >= 4 ? 1024 : 512 }); this.extraShadows(); }
-    G.patchScenery(S, th.wet, { full: Q.full, lamps: this.lampSys, hl: this.night ? this.hlU : null });   // variação do chão, poças, cantos escuros e a luz dos postes
+    if (this.deckDef) this.deckSys = new G.LampSystem(S, this.deckDef);   // postes em cima do viaduto: só o mapa de luz da pista de lá
+    // variação do chão, poças, cantos escuros, a luz dos postes, os faróis no chão e o recorte (os blocos da cidade
+    // que nascem depois passam pelo mesmo remendo: patch(obj))
+    this.patchOpt = { full: Q.full, lamps: this.lampSys, deckLamps: this.deckSys, hl: this.night ? this.hlU : null, cut: this.cutU };
+    G.patchScenery(S, th.wet, this.patchOpt); this.wet = th.wet;
     this.rain = th.rain ? new Rain(S, Q.rain) : null;
     // marcas de pneu e fumaça
     this.skids = new Skids(S, Q.skids);
@@ -407,7 +415,7 @@ export class World {
       root.worldToLocal(c); steer.position.copy(c); steer.add(spin); root.add(steer); root.updateMatrixWorld(true);
       const near = list => list.reduce((a, b) => (ctr(a).distanceTo(ctr(w)) < ctr(b).distanceTo(ctr(w)) ? a : b));
       spin.attach(w); if (tires.length) spin.attach(near(tires)); if (discs.length) steer.attach(near(discs));
-      return { steer, spin, front: c.z > 0, driven: car.awd || (c.z > 0) === car.fwd };   // integral: as quatro giram com o motor
+      return { steer, spin, front: c.z > 0, left: c.x > 0, y0: c.y, driven: car.awd || (c.z > 0) === car.fwd };   // integral: as quatro giram com o motor
     });
     const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
     // chamas do escape (jato animado, faíscas e clarão à noite)
@@ -419,7 +427,7 @@ export class World {
     if (night) {
       const H = { ...G.HEADLIGHTS[(L.hl && L.hl.type) || 'led'], ...(L.hl || {}) }, sh = this.Q.hlSh && !this.cars.length;
       const xo = Math.min(0.66, bw / 2 - 0.3), zf = car.s.a + L.lights, z = sh ? Math.max(zf, box.max.z - zcg) + 0.2 : zf;
-      if (this.hlN + 3 <= G.HL_N) { v.beam = { i: this.hlN, H, xo, zf: Math.max(zf, box.max.z - zcg - 0.1), zr: bz - bl / 2 + 0.1, bw, tl: 0.3, gc: new THREE.Vector3(...new THREE.Color(H.col).toArray()).multiplyScalar(H.G) }; this.hlN += 3; }
+      if (this.hlN + 3 <= G.HL_N) { v.beam = { i: this.hlN, H, xo, zf: Math.max(zf, box.max.z - zcg - 0.1), zr: bz - bl / 2 + 0.1, bw, tl: 0.3, gc: new THREE.Vector4(...new THREE.Color(H.col).toArray(), 0).multiplyScalar(H.G) }; this.hlN += 3; }
       v.heads = [];
       if (this.Q.r >= 2) for (const sx of [-1, 1]) {
         const x = sx * xo, S = new THREE.SpotLight(H.col, H.I, H.dist, H.angle, H.pen, 2);
@@ -436,11 +444,22 @@ export class World {
   syncCar(v, dt) {
     const c = v.car;
     v.root.position.set(c.x, 0, c.y); v.root.rotation.y = Math.PI / 2 - c.h;
+    // relevo: a raiz fica no plano do chão sob o carro (no pulo a sombra fica lá embaixo); a carroceria sobe/desce e
+    // inclina com o que sobra da suspensão; cada roda acompanha o seu canto
+    let gy = 0, hy = 0, hp = 0, hr = 0;
+    if (c.gh && c.wz) {
+      const g = c.gh, t = (c.s.tw || 1.6) / 2; gy = (g[0] + g[1] + g[2] + g[3]) / 4;
+      v.root.rotation.order = 'YXZ'; v.root.rotation.x = -Math.atan(c.slp); v.root.rotation.z = -Math.atan(c.sll);
+      hy = c.z + (c.dz0 || 0) - gy; hp = -Math.atan(c.pit - c.slp); hr = -Math.atan(c.rol - c.sll);
+      for (const p of v.pivots) { const i = (p.front ? 0 : 2) + (p.left ? 1 : 0), lx = i < 2 ? c.s.a : -c.s.b, ly = i & 1 ? -t : t;
+        p.steer.position.y = p.y0 + clamp(c.wz[i] + c.dzw[i] - (gy + lx * c.slp + ly * c.sll), -0.12, 3); }
+    }
+    v.root.position.y = gy; v.body.position.y = hy;
     // balanço da carroceria (inclina na curva, mergulha na freada)
     // (graus por g de cada carro, um pouco exagerado para aparecer de cima; ax/ay já vêm da suspensão com mola e amortecedor)
     const su = c.s.susp || [1.8, 0.6, 1.5, 1.0], kd = Math.PI / 180 / 9.81 * 1.6;
-    v.body.rotation.x += (-c.ax * su[3] * kd - v.body.rotation.x) * Math.min(1, dt * 14);
-    v.body.rotation.z += (-c.ay * su[2] * kd - v.body.rotation.z) * Math.min(1, dt * 14);
+    v.sx = (v.sx || 0) + (-c.ax * su[3] * kd - (v.sx || 0)) * Math.min(1, dt * 14); v.body.rotation.x = v.sx + hp;
+    v.sz = (v.sz || 0) + (-c.ay * su[2] * kd - (v.sz || 0)) * Math.min(1, dt * 14); v.body.rotation.z = v.sz + hr;
     for (const p of v.pivots) {
       if (p.front) p.steer.rotation.y = -c.delta;
       p.spin.rotation.x = p.driven ? c.wheelSpin : c.wheelRoll;
@@ -451,8 +470,8 @@ export class World {
       const b = v.beam, U = this.hlU, ch = Math.cos(c.h), sh = Math.sin(c.h), P = U.uHp.value, D = U.uHd.value, C = U.uHc.value;
       for (let k = 0; k < 3; k++) {
         const lx = k < 2 ? (k ? -b.xo : b.xo) : 0, lz = k < 2 ? b.zf : b.zr, x = c.x + lx * sh + lz * ch, z = c.y - lx * ch + lz * sh;
-        if (k < 2) { P[b.i + k].set(x, b.H.near, z, b.H.R); D[b.i + k].set(ch, b.H.sp, sh, 0.3); C[b.i + k].copy(b.gc); }
-        else { b.tl += ((br ? 1 : 0.3) - b.tl) * Math.min(1, dt * 14); P[b.i + k].set(x, 0.02, z, 3.4); D[b.i + k].set(-ch, 0.35, -sh, b.bw * 0.45); C[b.i + k].set(3.4, 0.15, 0.05).multiplyScalar(b.tl); }
+        if (k < 2) { P[b.i + k].set(x, b.H.near, z, b.H.R); D[b.i + k].set(ch, b.H.sp, sh, 0.3); C[b.i + k].copy(b.gc).setW(gy); }
+        else { b.tl += ((br ? 1 : 0.3) - b.tl) * Math.min(1, dt * 14); P[b.i + k].set(x, 0.02, z, 3.4); D[b.i + k].set(-ch, 0.35, -sh, b.bw * 0.45); C[b.i + k].set(3.4 * b.tl, 0.15 * b.tl, 0.05 * b.tl, gy); }
       }
     }
     v.fx.update(dt, c);
@@ -482,6 +501,9 @@ export class World {
     if (!cm.init) { cm.x = tx; cm.y = ty; cm.h = th; cm.init = true; }
     const k = Math.min(1, dt * 3.2);
     cm.x += (tx - cm.x) * k; cm.y += (ty - cm.y) * k; cm.h += (th - cm.h) * Math.min(1, dt * 1.6);
+    // altura do chão (viaduto, serra): a câmera sobe junto, sem copiar o tranco da suspensão
+    const gz = two && cars[1] ? ((cars[0].z || 0) + (cars[1].z || 0)) / 2 : c0.z || 0;
+    cm.gz = cm.gz == null || Math.abs(gz - cm.gz) > 30 ? gz : cm.gz + (gz - cm.gz) * Math.min(1, dt * 2.2);
     const shake = this.shake || 0; this.shake = Math.max(0, shake - dt * 3);
     // tremor contínuo (suave): alta velocidade, zebra e terra/grama
     const sp = two ? 0 : c0.speed, rum = two ? 0 : Math.max(0, sp - 40) * 0.006 + (c0.kerb ? 0.3 : 0) * Math.min(1, sp / 15) + (c0.offroad || 0) * 0.22 * Math.min(1, sp / 15);
@@ -490,16 +512,19 @@ export class World {
     const sy = (Math.random() - 0.5) * shake + rum * (Math.sin(tt * 43 + 2.1) + Math.sin(tt * 67)) * 0.5;
     if (!this.lines || this.lines.mesh.parent !== this.scene) { if (this.lines) this.lines.dispose(); this.lines = new SpeedLines(this.scene); }
     this.lines.update(dt, two ? null : c0, cm.x, cm.y, cm.h);
-    this.camera.position.set(cm.x + sx, cm.h, cm.y + cm.h * 0.24 + sy);
-    this.camera.lookAt(cm.x + sx, 0, cm.y + sy);
+    this.camera.position.set(cm.x + sx, cm.h + cm.gz, cm.y + cm.h * 0.24 + sy);
+    this.camera.lookAt(cm.x + sx, cm.gz, cm.y + sy);
     // sol e sombra acompanham a câmera
-    this.sun.target.position.set(cm.x, 0, cm.y); this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 120);
+    this.sun.target.position.set(cm.x, cm.gz, cm.y); this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 120);
     const s = Math.max(45, cm.h * 0.75); Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s }); this.sun.shadow.camera.updateProjectionMatrix();
     if (this.cityFx) this.cityFx.update(dt);
     if (this.rain) this.rain.update(dt, cm.x, cm.y, cm.h);
+    // recorte: viaduto/prédio entre a câmera e o carro (os dois do duelo)
+    const U = this.cutU.uCut.value; for (let k = 0; k < 2; k++) { const c = cars[k]; if (c && !c.remote) U[k].set(c.x, (c.z || 0) + 0.4, c.y, 5.5); else U[k].w = 0; }
     // postes: os mais próximos viram luz de verdade (a sombra só é refeita quando passa carro por perto)
     if (this.lampSys) this.lampSys.update(dt, cm.x, cm.y, this.cityFx && this.cityFx.cars ? cars.concat(this.cityFx.cars) : cars);
   }
+  patch(obj) { if (this.patchOpt) G.patchScenery(obj, this.wet, this.patchOpt); }
   render() { if (this.post) this.post.render(this.scene, this.camera, !this.noBloom); else this.renderer.render(this.scene, this.camera); }
 
   // ------------------------------------------------------------ garagem: carro girando num showroom
@@ -599,10 +624,10 @@ class Skids {
     const m = new THREE.Mesh(g, G.skidMaterial(prof));   // escurece o chão (multiplica): a luz por cima continua
     m.frustumCulled = false; m.renderOrder = 2; scene.add(m);
   }
-  add(ax, ay, bx, by, a, w = 0.24) {
-    const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy); if (l < 0.02 || l > 4) return;
-    const nx = -dy / l * w / 2, ny = dx / l * w / 2, i = this.n % this.max, p = i * 12, c = i * 16;
-    this.pos.set([ax + nx, 0.04, ay + ny, ax - nx, 0.04, ay - ny, bx + nx, 0.04, by + ny, bx - nx, 0.04, by - ny], p);
+  add(ax, ay, bx, by, a, w = 0.24, az = 0, bz = 0) {
+    const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy); if (l < 0.02 || l > 4 || Math.abs(bz - az) > 0.3) return;
+    const nx = -dy / l * w / 2, ny = dx / l * w / 2, i = this.n % this.max, p = i * 12, c = i * 16; az += 0.04; bz += 0.04;
+    this.pos.set([ax + nx, az, ay + ny, ax - nx, az, ay - ny, bx + nx, bz, by + ny, bx - nx, bz, by - ny], p);
     for (let k = 0; k < 4; k++) this.col.set([0.03, 0.03, 0.03, a], c + k * 4);
     this.n++;
     this.g.attributes.position.needsUpdate = true; this.g.attributes.aCol.needsUpdate = true;
@@ -658,7 +683,7 @@ function smokeCar(c) {
   const ex = U > 0.5 ? c.vx / U : ch, ey = U > 0.5 ? c.vy / U : sh, cb = Math.abs(ex * ch + ey * sh), sb = Math.abs(-ex * sh + ey * ch);
   const hl = S.hl || 2.3, hw = S.hw || 0.95, Lw = 2.5 + 0.12 * U;
   const bv = c.vx * ch + c.vy * sh, I = c.input || {}, tl = I.brake && bv > 0.5 || I.gas && bv < -0.8 || I.hb ? 1 : 0;   // luz de freio acesa
-  return { x: c.x, y: c.y, ch, sh, vx: c.vx, vy: c.vy, r: c.r || 0, U, ex, ey, hl, hw, hh: S.hh || 1.3, tl,
+  return { x: c.x, y: c.y, gz: c.z || 0, ch, sh, vx: c.vx, vy: c.vy, r: c.r || 0, U, ex, ey, hl, hw, hh: S.hh || 1.3, tl,
     Lb: hl * cb + hw * sb, Wb: hl * sb + hw * cb, Lw, R2: (hl + 3.5 * Lw + 3) ** 2, N2: (hl + 1.5) ** 2 };
 }
 // empurra o ponto (lx, ly, z) para fora de uma caixa do carro; devolve a penetração e a normal em SM_N
@@ -678,7 +703,7 @@ class Smoke {
   constructor(scene, q, th, camera) {
     const [max, rate] = SMOKE_Q[q] || SMOKE_Q.medio;
     Object.assign(this, { max, rate, mk: 85 / rate, n: 0, t: 0, frame: 0, cam: camera, wheels: new WeakMap(), grid: new Map(), cars: [] });
-    this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'seed', 'tr', 'ao', 'dust']
+    this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'seed', 'tr', 'ao', 'dust', 'gz']
       .map(k => (this[k] = new Float32Array(max)));
     this.key = new Uint32Array(max);
     const sd = new THREE.Vector3(...th.sunDir).normalize(); this.sun = [sd.x, sd.z, sd.y]; this.dark = !!th.lamps;   // sol em coordenadas da física (x, y, altura)
@@ -812,7 +837,7 @@ void main() {
       let best = -1; i = 0;
       for (let k = 0; k < 6; k++) { const j = (Math.random() * this.max) | 0, v = this.age[j] / this.life[j]; if (v > best) { best = v; i = j; } }
     } else this.n++;
-    this.x[i] = x; this.y[i] = y; this.z[i] = z; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
+    this.x[i] = x; this.y[i] = y; this.z[i] = z; this.gz[i] = this.gzNow || 0; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
     this.age[i] = 0; this.life[i] = (8 + Math.random() * 8) * (dust ? 0.6 : 1); this.s0[i] = s0; this.ent[i] = 0; this.m[i] = Math.min(0.95, m * this.mk);
     this.heat[i] = heat; this.rot[i] = Math.random() * 6.283; this.spin[i] = (Math.random() - 0.5) * 0.9; this.gk[i] = 0.8 + Math.random() * 0.45;
     this.seed[i] = Math.random() * 7; this.sz[i] = s0; this.al[i] = 0; this.tr[i] = 1; this.ao[i] = 1; this.dust[i] = dust ? 1 : 0;
@@ -836,6 +861,7 @@ void main() {
     let W = this.wheels.get(c);
     if (!W) this.wheels.set(c, W = [0, 1, 2, 3].map(() => ({ res: 0, acc: 0, racc: 0, sp: 0, dust: 0 })));
     const i = (rear ? 2 : 0) + j, w = W[i], f = this.wheelFrame(c, i), driven = c.awd || rear === !c.fwd;
+    this.gzNow = c.gh ? c.gh[i] : c.z || 0;   // (altura do chão sob a roda: a fumaça vive em altura relativa a ele)
     // velocidade da banda de rodagem contra o chão: girando em falso, travada (freio de mão) ou de lado
     const sp = driven ? (c.awd ? (rear ? c.spinR : c.spinF) : c.spin || 0) * (9 + Math.abs(f.vl) * 0.35) : 0, lock = rear && c.input && c.input.hb ? Math.abs(f.vl) * 0.8 : 0;
     const slip = Math.hypot(Math.max(sp, lock), f.vt), prod = Math.min(2, k) * (0.3 + 0.7 * Math.min(1, slip / 9));
@@ -924,7 +950,7 @@ void main() {
       // carroceria: não atravessa; embaixo do carro fica presa entre o assoalho e o chão
       const r = Math.min(0.32, 0.06 + sz * 0.05);
       for (const c of C) {
-        const dx = nx - c.x, dy = ny - c.y; if (dx * dx + dy * dy > c.N2) continue;
+        const dx = nx - c.x, dy = ny - c.y; if (dx * dx + dy * dy > c.N2 || Math.abs(c.gz - this.gz[i]) > 2.5) continue;
         let lx = dx * c.ch + dy * c.sh, ly = -dx * c.sh + dy * c.ch;
         if (Math.abs(lx) < c.hl && Math.abs(ly) < c.hw && nz < CAR_FLOOR) {
           floorZ = 0.03; if (nz > CAR_FLOOR - 0.03) { nz = CAR_FLOOR - 0.03; if (VZ[i] > 0) VZ[i] = 0; }
@@ -980,7 +1006,7 @@ void main() {
     }
   }
   draw(C) {
-    const n = this.n, X = this.x, Y = this.y, Z = this.z, SZ = this.sz;
+    const n = this.n, X = this.x, Y = this.y, Z = this.z, SZ = this.sz, GZ = this.gz;
     this.mesh.visible = n > 0; this.g.instanceCount = n; this.frame++;
     const U = this.U; U.uNC.value = Math.min(4, C.length);
     C.slice(0, 4).forEach((c, k) => { U.uCar.value[k].set(c.x, c.y, c.ch, c.sh); U.uCarB.value[k].set(c.hl, c.hw, c.hh, (this.dark ? 0.35 : 0) + c.tl * (this.dark ? 1.6 : 0.35)); });   // w: lanternas
@@ -989,13 +1015,13 @@ void main() {
     // ordem de desenho: do mais longe para o mais perto da câmera
     const cp = this.cam.position, K = this.key;
     for (let i = 0; i < n; i++) {
-      const dx = X[i] - cp.x, dy = Z[i] - cp.y, dz = Y[i] - cp.z;
+      const dx = X[i] - cp.x, dy = Z[i] + GZ[i] - cp.y, dz = Y[i] - cp.z;
       K[i] = Math.min(1048575, (Math.sqrt(dx * dx + dy * dy + dz * dz) * 600) | 0) * 4096 + i;
     }
     const ks = K.subarray(0, n).sort(), [A, B, Cc] = this.at.map(t => t.array);
     for (let j = 0; j < n; j++) {
       const i = ks[n - 1 - j] & 4095, o = j * 4;
-      A[o] = X[i]; A[o + 1] = Z[i]; A[o + 2] = Y[i]; A[o + 3] = SZ[i];
+      A[o] = X[i]; A[o + 1] = Z[i] + GZ[i]; A[o + 2] = Y[i]; A[o + 3] = SZ[i];
       B[o] = Number.isFinite(A[o] + A[o + 1] + A[o + 2] + A[o + 3]) ? this.al[i] : 0; B[o + 1] = this.rot[i]; B[o + 2] = this.tr[i]; B[o + 3] = this.ao[i];
       Cc[o] = this.seed[i]; Cc[o + 1] = this.age[i]; Cc[o + 2] = this.dust[i]; Cc[o + 3] = Math.exp(-this.age[i] / 0.7);
     }

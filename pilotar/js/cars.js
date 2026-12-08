@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=3.9';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=4.0';
 
 export const CARS = [
   {
@@ -36,7 +36,7 @@ export const CARS = [
     look: {
       paint: /^c63color$/, glass: n => n === 'vidrio', brake: /^c63luz_tras$/, brakeSoft: true, head: /^c63luz$/, headSoft: true, covers: /^c63luz2/,
       wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
-      exhaust: [[0.53, 0.28, 0.72], [-0.53, 0.28, 0.72]], lights: 0.55, hl: { type: 'led', col: 0xfff6ea, I: 66 }, scale: 100,   // 4 saídas, duas de cada lado
+      exhaust: [[0.53, 0.28, 0.72], [-0.53, 0.28, 0.72]], lights: 0.55, hl: { type: 'halogen', col: 0xffd49a }, scale: 100,   // 4 saídas, duas de cada lado
     },
     paints: [['Prata Iridium', null, '#a7aaad'], ['Preto Obsidiana', 0x0e0f11], ['Branco Calcita', 0xe9e9e6], ['Vermelho Fogo', 0x9e0f16], ['Azul Tanzanita', 0x1b2c5a], ['Cinza Palladium', 0x5d6166]],
     credit: 'Modelo 3D "2008 Mercedes-Benz C63 AMG" de Ddiaz Design (CC BY-NC-SA 4.0), simplificado para a web e distribuído sob a mesma licença.',

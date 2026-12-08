@@ -6,7 +6,7 @@
 // superaquecido perde aderência e solta fumaça. Assistências: controle de tração, ESP e ABS por modo.
 
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const G = 9.81, AMB = 28;                              // gravidade, temperatura do ar/asfalto (°C)
+const G = 9.81, AMB = 28, KT = 260000;                              // gravidade, temperatura do ar/asfalto (°C)
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const PA = 1.013, PSI = 14.504, RPM = 60 / (2 * Math.PI);   // pressão atmosférica (bar), psi por bar, rad/s -> rpm
 // tabela [x, y] com interpolação linear (curva de torque)
@@ -199,6 +199,70 @@ export class Car {
     this.manual = false; this.req = 0; this.deny = 0;   // câmbio manual: pedido de troca e aviso de redução negada
     this.cut = false; this.limT = 0; this.downshift = 0; this.blipT = 0;
     this.boost = 0; this.shaft = 0;                     // turbo: pressão no coletor (bar, < 0 = vácuo) e rotação da turbina 0..1
+    // relevo (só nas pistas com chão de altura: ground(x, y, zRef) devolve a altura do chão; sem ele nada disso roda)
+    this.ground = null; this.z = 0; this.vz = 0; this.pit = 0; this.rol = 0; this.vpit = 0; this.vrol = 0;
+    this.gh = null; this.gd = [0, 0, 0, 0]; this.cF = this.cR = 1; this.slp = this.sll = 0; this.airT = 0; this.jolt = 0; this.land = 0;
+  }
+  // põe o carro no chão (largada, volta para a rua): altura e inclinação do chão, suspensão parada
+  settle(z) {
+    if (!this.ground) return;
+    if (z != null) this.z = z;
+    const S = this.s, L = S.a + S.b, h = this.wheelGround(true), mw = S.m * 0.028;
+    this.wz = this.wz || [0, 0, 0, 0]; this.wv = [0, 0, 0, 0];
+    this.dzw = [0, 0, 0, 0].map((_, i) => (S.m * (i < 2 ? S.b : S.a) / L / 2 + mw) * G / KT); this.dz0 = (this.dzw[0] + this.dzw[2]) / 2;   // pneu amassado parado
+    for (let i = 0; i < 4; i++) this.wz[i] = h[i] - this.dzw[i];
+    this.z = (this.wz[0] + this.wz[1] + this.wz[2] + this.wz[3]) / 4; this.vz = this.vpit = this.vrol = 0;
+    this.pit = this.slp; this.rol = this.sll; this.gh = h.slice(); this.gd.fill(0); this.airT = 0; this.cF = this.cR = this.lF = this.lR = 1;
+  }
+  wheelGround(fresh) {
+    const S = this.s, c = Math.cos(this.h), s = Math.sin(this.h), t = (S.tw || 1.6) / 2, out = this._wg || (this._wg = [0, 0, 0, 0]);
+    for (let i = 0; i < 4; i++) {
+      const lx = i < 2 ? S.a : -S.b, ly = i & 1 ? -t : t, zr = (fresh ? this.z : this.z + lx * this.pit + ly * this.rol) + 0.55;
+      out[i] = this.ground(this.x + lx * c - ly * s, this.y + lx * s + ly * c, zr);
+    }
+    this.slp = ((out[0] + out[1]) - (out[2] + out[3])) / (2 * (S.a + S.b)); this.sll = ((out[0] + out[2]) - (out[1] + out[3])) / (4 * t);
+    return out;
+  }
+  // suspensão de verdade nas 4 rodas: o chão sob cada roda empurra a mola e o amortecedor (frequência e amortecimento
+  // de cada carro); o chassi sobe, desce, arfa e rola. Lombada, buraco, meio-fio e rampa mudam a carga de cada eixo
+  // (aderência); sem carga a roda está no ar. (A transferência de carga por aceleração continua no modelo de sempre.)
+  // suspensão de verdade em cada canto: massa não suspensa (roda) entre o pneu (mola dura, envolve buraquinhos) e a
+  // mola/amortecedor (progressivo na compressão, digressivo em velocidade alta, batente e fim de curso). A carga
+  // que vai para a aderência passa pelo "comprimento de relaxação" do pneu (paralelepípedo não zera o grip).
+  vertical(dt) {
+    const S = this.s, h = this.wheelGround(false), t = (S.tw || 1.6) / 2, L = S.a + S.b, m = S.m, mw = m * 0.028;
+    if (!this.gh || !this.wz) { this.settle(); return; }
+    const [fq, zt] = S.susp || [1.8, 0.6], w2 = (2 * Math.PI * fq) ** 2, ct = 2 * 0.12 * Math.sqrt(KT * mw);
+    let Fz = 0, Mp = 0, Mr = 0, fF = 0, fR = 0, tz = 0, jolt = 0;
+    for (let i = 0; i < 4; i++) {
+      const lx = i < 2 ? S.a : -S.b, ly = i & 1 ? -t : t, mc = m * (i < 2 ? S.b : S.a) / L / 2, k = mc * w2, cd = 2 * zt * Math.sqrt(k * mc);
+      const zb = this.z + lx * this.pit + ly * this.rol, vb = this.vz + lx * this.vpit + ly * this.vrol;
+      const vg = clamp((h[i] - this.gh[i]) / dt, -8, 8); this.gh[i] = h[i];
+      // pneu: só empurra (sem contato, a roda está no ar); afundou 10 cm = aro, segue o chão
+      let pen = h[i] - this.wz[i];
+      if (pen > 0.1) { this.wz[i] = h[i] - 0.1; this.wv[i] = Math.max(this.wv[i], vg); pen = 0.1; }
+      const Ft = pen > 0 ? Math.max(0, KT * pen + ct * (vg - this.wv[i])) : 0;
+      // mola + amortecedor (compressão mais macia que retorno; acima de 0,3 m/s a válvula abre)
+      const sd = this.wz[i] - zb, sv = this.wv[i] - vb, av = Math.abs(sv);
+      let Fs = mc * G + k * sd + cd * (sv > 0 ? 0.75 : 1.25) * Math.sign(sv) * (av < 0.3 ? av : 0.3 + 0.35 * (av - 0.3));
+      if (sd > 0.08) Fs += k * 14 * (sd - 0.08);                        // batente (bate seco)
+      Fs = Math.max(0, Fs);
+      this.wv[i] += (Ft - Fs - mw * G) / mw * dt; this.wz[i] += this.wv[i] * dt;
+      if (this.wz[i] < zb - 0.13) { this.wz[i] = zb - 0.13; this.wv[i] = Math.max(this.wv[i], vb); }   // fim de curso (roda pendurada)
+      this.gd[i] = sd; Fz += Fs; Mp += lx * Fs; Mr += ly * Fs; tz += Ft;
+      if (i < 2) fF += Ft; else fR += Ft;
+      jolt = Math.max(jolt, Math.abs(vg));
+    }
+    const Ip = m * (0.42 * L) ** 2, Ir = m * 0.3;
+    this.vz += (Fz / m - G) * dt; this.z += this.vz * dt;
+    this.vpit += Mp / Ip * dt; this.pit += this.vpit * dt; this.vrol += Mr / Ir * dt; this.rol += this.vrol * dt;
+    this.pit = clamp(this.pit, -0.6, 0.6); this.rol = clamp(this.rol, -0.5, 0.5);
+    // carga de cada eixo em relação à parada (0 = no ar), filtrada pela relaxação do pneu (~0,35 m rodados)
+    const sF = (m * S.b / L + 2 * mw) * G, sR = (m * S.a / L + 2 * mw) * G, kr = 1 - Math.exp(-dt * Math.max(14, Math.hypot(this.vx, this.vy) / 0.35));
+    this.lF = clamp(fF / sF, 0, 3); this.lR = clamp(fR / sR, 0, 3);
+    this.cF += (Math.min(2.5, this.lF) - this.cF) * kr; this.cR += (Math.min(2.5, this.lR) - this.cR) * kr;
+    if (tz <= 0) this.airT += dt; else { if (this.airT > 0.12) this.land = Math.max(this.land, -this.vz + 2); this.airT = 0; }
+    this.jolt = Math.max(this.jolt * Math.exp(-dt * 12), jolt > 0.6 ? jolt : 0);
   }
   // pneus na largada: frios (temperatura do ar) ou já na temperatura ideal
   warm(ideal) { for (const w of this.tires) { w.ts = w.tc = ideal ? 92 : AMB; w.wear = 0; } }
@@ -389,6 +453,7 @@ export class Car {
     this.brk = locked ? 1 : inp.brake;
     const hb = !locked && !!inp.hb;
     // cargas: transferência longitudinal + pressão aerodinâmica (cresce com o quadrado da velocidade)
+    if (this.ground) this.vertical(dt);
     const v2 = vx * vx, Fs = W * S.b / L, Rs = W * S.a / L;
     const Fzf = Math.max(0.25 * W, Fs - S.m * this.ax * S.h / L) + (S.dfF || 0) * v2;
     const Fzr = Math.max(0.25 * W, Rs + S.m * this.ax * S.h / L) + (S.dfR || 0) * v2;
@@ -397,7 +462,9 @@ export class Car {
     const ls = S.ls || 0, lt = S.m * Math.abs(this.ay) * S.h / (S.tw || 1.6), ltF = S.ltdF ?? 0.5;
     const dF = Math.min(Fzf * 0.5, lt * ltF), dR = Math.min(Fzr * 0.5, lt * (1 - ltF));
     const axle = (Fa, d, n) => Math.max(0.4 * Fa, Fa * (1 + ls) - ls / n * (Fa * Fa / 2 + 2 * d * d));   // Σ Fz·(1 − ls·(Fz/Fz0 − 1))
-    const capF = mu * axle(Fzf, dF, Fs / 2) * gF, capR = mu * S.muRear * axle(Fzr, dR, Rs / 2) * gR;
+    // relevo: carga de cada eixo vinda da suspensão (lombada alivia, compressão aperta, no ar não há força)
+    const gcF = this.ground ? Math.max(0.01, this.cF) : 1, gcR = this.ground ? Math.max(0.01, this.cR) : 1;
+    const capF = mu * axle(Fzf, dF, Fs / 2) * gF * gcF, capR = mu * S.muRear * axle(Fzr, dR, Rs / 2) * gR * gcR;
     // ESP: compara a guinada com a que o volante pede (limitada pela aderência) e o ângulo de deriva;
     // freia uma roda (torque de correção, também tira velocidade) e corta o acelerador
     let Mz = 0, espBrake = 0, espCut = 1; this.espAct = 0;
@@ -527,8 +594,11 @@ export class Car {
     this.msr += ((A.abs && !bIn && !hb && kDrv < -kp * 0.6 ? 1 : 0) - this.msr) * Math.min(1, dt * 10);
     this.lockF = bIn > 0 && spd > 2 && kF < -0.5; this.lockR = (bIn > 0 || hb) && spd > 2 && kR < -0.5;
     this.sl = Math.max(0, wD * R - Math.max(0, vx));
-    const fx = Fxr + Fxf * cs - Fyf * sn - espBrake * Math.sign(vx) - S.drag * vx * Math.abs(vx) - 0.012 * W * clamp(vx / 2, -1, 1) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
-    const fy = Fyr + Fxf * sn + Fyf * cs;
+    let fx = Fxr + Fxf * cs - Fyf * sn - espBrake * Math.sign(vx) - S.drag * vx * Math.abs(vx) - 0.012 * W * clamp(vx / 2, -1, 1) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
+    let fy = Fyr + Fxf * sn + Fyf * cs;
+    if (this.ground) {   // ladeira: a gravidade puxa ao longo do chão (subida freia, descida empurra, rua torta puxa de lado)
+      const on = Math.min(1, (this.cF + this.cR) / 2); fx -= W * this.slp * on; fy -= W * this.sll * on;
+    }
     const tq = S.a * (Fyf * cs + Fxf * sn) - S.b * Fyr - this.r * 260 + Mz;   // pequeno amortecimento de guinada + ESP
     this.latUse = Math.abs(fwd ? Fyf : Fyr) / Math.max(1, fwd ? capF : capR);
     this.heat(dt, vx, [Math.abs(Fyf) * Math.abs(vfl) + Math.abs(Fxf) * Math.abs(this.wF * R - vfx), Math.abs(Fyr) * Math.abs(vrl) + Math.abs(Fxr) * Math.abs(this.wR * R - vx)], Fzf, Fzr);
