@@ -3,8 +3,8 @@
 // objetos repetidos (postes, árvores, semáforos, carros parados) viram instâncias. As texturas são desenhadas aqui.
 // Mundo: x para a direita, y para baixo (planta); altura z. No three.js: (x, z, y).
 import * as THREE from 'three';
-import { lowCar, lowCarLights } from './city3d.js?v=3.9';
-import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=3.9';
+import { lowCar, lowCarLights } from './carro3d.js?v=4.0';
+import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.0';
 
 const TILE = 200, NX = Math.ceil(CW / TILE), NY = Math.ceil(CH / TILE);
 const rngf = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -628,9 +628,10 @@ function makeHouses(T, low) {
 export function buildCity4(W, T, helpers) {
   const S = W.scene, th = W.theme, night = !!th.lamps, Q = W.Q, low = Q.r < 2, t0 = performance.now();
   const X = textures(W, helpers), M = materials(W, X), PG = protos(low);
-  if (!low) PG.crown0 = helpers.crownGeo(1); PG.crown0.userData.shared = true;
-  rings(T);
+  if (!low) PG.crown0 = helpers.crownGeo(Q.r >= 3 ? 1 : 0); PG.crown0.userData.shared = true;   // (copa: 320 triângulos no Alto e Ultra, 80 no Médio, 20 no Baixo)
+  if (!T.graph.ringed) { rings(T); T.graph.ringed = true; }
   for (const f of T.faces) if (f.ring && f.ring.some(p => T.ground(p.x - p.nx * 2.5, p.y - p.ny * 2.5, 60) > 3)) f.elevAdj = true;   // quadra encostada no viaduto: grama
+  for (const f of T.faces) f.nb = 0;
   { const { TW, TS } = T.terrain; for (const b of T.buildings) { const f = T.faces[T.faceAt[Math.floor(b.y / TS) * TW + Math.floor(b.x / TS)]]; if (f) f.nb = (f.nb || 0) + 1; } }
   const H = makeBuilder(W, T, M, PG), HS = makeHouses(T, low), G = T.graph, E = G.edges, N = G.nodes, P = T.props;
   const MAT = { grass: [M.grass, 'g'], sand: [M.sand, 'g'], wave: [M.wave, 'g'], bed: [M.dirt, 'g'], asph: [M.asph, 'g'], cobble: [M.cobble, 'g'], patio: [M.patio, 'g'], deck: [M.deck, 'd'],

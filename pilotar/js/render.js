@@ -2,12 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=3.9';
-import { buildCity } from './city3d.js?v=3.9';
-import { buildCity4 } from './cidade3d.js?v=3.9';
-import { buildHighway } from './estrada3d.js?v=3.9';
-import { ExhaustFx } from './flames.js?v=3.9';
-import * as G from './gfx.js?v=3.9';
+import { rng } from './tracks.js?v=4.0';
+import { buildCity4 } from './cidade3d.js?v=4.0';
+import { buildHighway } from './estrada3d.js?v=4.0';
+import { ExhaustFx } from './flames.js?v=4.0';
+import * as G from './gfx.js?v=4.0';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z), V2 = new THREE.Vector2();
@@ -208,7 +207,6 @@ export class World {
     ground.rotation.x = -Math.PI / 2; ground.position.set(cx, T.v4 ? -3.6 : 0, cy); ground.receiveShadow = true; ground.userData.ground = true; S.add(ground); this.ground = ground;
     if (T.hwy) this.cityFx = buildHighway(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.v4) this.cityFx = buildCity4(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
-    else if (T.city) this.cityFx = buildCity(this, T, { canvasTex, noiseFill, asphaltFill: G.asphaltFill, bumpFrom: G.bumpFrom, aoSkirts: G.aoSkirts, crownGeo: G.crownGeo });
     else if (T.arena) this.buildArena(T); else this.buildRoad(T);
     const Q = this.Q;
     // postes: luzes de verdade perto da câmera + mapa de luz de todos no chão

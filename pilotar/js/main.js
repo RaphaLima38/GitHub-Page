@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.9';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.9';
-import { World, LADDER } from './render.js?v=3.9';
-import { Snd } from './audio.js?v=3.9';
-import { CARS, carById } from './cars.js?v=3.9';
-import { GRIP, coastY, riverX } from './cidade.js?v=3.9';
-import { Net } from './net.js?v=3.9';
-const VER = '3.9';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=4.0';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=4.0';
+import { World, LADDER } from './render.js?v=4.0';
+import { Snd } from './audio.js?v=4.0';
+import { CARS, carById } from './cars.js?v=4.0';
+import { GRIP, coastY, riverX } from './cidade.js?v=4.0';
+import { Net } from './net.js?v=4.0';
+const VER = '4.0';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -956,7 +956,7 @@ function netSend(dt) {
     pop: r2(c.pop), n: c.neutral ? 1 : 0, ds: c.downshift || 0, bl: c.blipT > 0 ? 1 : 0, of: c.offroad ? 1 : 0, su: r2(c.surface), ax: r2(c.ax || 0), ay: r2(c.ay || 0),
     sc: Math.round(sc.total + (sc.combo || 0)), lap: c.lap, dn: c.done ? 1 : 0, fin: c.finish || 0 };
   if (c.ground) { m.z = r2(c.z); m.pp = r3(c.pit); m.pr = r3(c.rol); }
-  if (Net.host && state.T.traffic && g.n % 4 === 0) m.tr = state.T.traffic.pack(state.cars);
+  if (Net.host && state.T.city && g.n % 4 === 0) m.tr = state.T.traffic ? state.T.traffic.pack(state.cars) : state.T.lanes.flatMap(L => L.cars.map(a => [Math.round(a.d * 10) / 10, r2(a.v), a.stun > 0 ? Math.round(a.stun * 10) / 10 : 0]));
   Net.send(m);
 }
 function netRecv(m) {
@@ -967,6 +967,14 @@ function netRecv(m) {
   m.lt = m.ts + Net.off; B.push(m); if (B.length > 40) B.shift();
   const r = state.cars[1]; state.scores[1].total = m.sc; r.lap = m.lap; r.done = !!m.dn; r.finish = m.fin;
   if (m.tr && !Net.host && state.T.traffic) state.T.traffic.apply(m.tr, Net.rtt / 2000);   // trânsito e semáforos iguais nos dois aparelhos
+  else if (m.tr && !Net.host && state.T.city) {   // estrada: carros em faixas fechadas
+    const lat = Net.rtt / 2000; let i = 0;
+    for (const L of state.T.lanes) for (const a of L.cars) {
+      const q = m.tr[i++]; if (!q) continue; const tgt = (q[0] + q[1] * lat) % L.L;
+      let e = tgt - a.d; if (e > L.L / 2) e -= L.L; if (e < -L.L / 2) e += L.L;
+      a.d = Math.abs(e) > 30 ? tgt : (a.d + e * 0.5 + L.L) % L.L; a.v = q[1]; a.stun = q[2];
+    }
+  }
 
 }
 // carro do outro: interpolado 100 ms atrás (ou projetado pela velocidade, se o pacote atrasar)
@@ -1028,7 +1036,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.9.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.0.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1053,6 +1061,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v3.9');
+  console.info('PILOTAR v4.0');
   requestAnimationFrame(frame);
 })();

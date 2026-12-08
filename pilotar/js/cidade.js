@@ -7,7 +7,7 @@
 // Via Expressa elevada a 8 m cruzando de leste a oeste, com trevo na Av. Central. Semente fixa: a mesma cidade
 // em qualquer aparelho (também no online). Metros; x para a direita, y para baixo (como as outras pistas).
 
-import { makeTraffic } from './transito.js?v=3.9';
+import { makeTraffic } from './transito.js?v=4.0';
 const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -805,7 +805,7 @@ const beachZ = d => d < BEACH.mur ? CURB : Math.max(-1.6, CURB - 1.25 * Math.pow
 
 // ---------------------------------------------------------------- montagem
 const SURF_DIST = { 'Centro': 2, 'Bairro Sul': 2, 'Bairro do Mar': 2, 'Vila Antiga': 2, 'Distrito Industrial': 2 };
-export function buildCity(opts = {}) {
+function buildBase(opts = {}) {
   const t0 = performance.now(), r = rng(777);
   const roads = layout(); prepElev(roads);
   const G = graph(roads); profiles(G); nodeGeo(G);
@@ -952,9 +952,17 @@ export function buildCity(opts = {}) {
     demo0: [demo.X[0], demo.Y[0], Math.atan2(demo.TY[0], demo.TX[0]), zs(demo.X[0], demo.Y[0])],
     ms: 0,
   };
-  // trânsito (o mesmo em todo aparelho: sorteio fixo)
+  T.ms = performance.now() - t0;
+  return T;
+}
+// a cidade é sempre a mesma (sorteio fixo): monta uma vez e reaproveita; cada partida ganha o horário e um trânsito novo
+let BASE = null;
+export function buildCity(opts = {}) {
+  const t0 = performance.now(); if (!BASE) BASE = buildBase();
+  const T = Object.assign({}, BASE, { theme: opts.theme || 'cdia', clock: 0 });
+  for (const n of T.graph.nodes) { n.res = null; n.prio = null; }
   const tr = T.traffic = makeTraffic(T, { lightOf, count: opts.traffic === false ? 0 : typeof opts.traffic === 'number' ? opts.traffic : 260, avoid: T.spawn });
-  T.lanes = [{ cars: tr.cars }]; T.step = (_, dt, P) => tr.step(dt, P); T.clock = 0;
+  T.lanes = [{ cars: tr.cars }]; T.step = (_, dt, P) => tr.step(dt, P);
   T.ms = performance.now() - t0;
   return T;
 }
