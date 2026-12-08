@@ -3,10 +3,10 @@
 // objetos repetidos (postes, árvores, semáforos, carros parados) viram instâncias. As texturas são desenhadas aqui.
 // Mundo: x para a direita, y para baixo (planta); altura z. No three.js: (x, z, y).
 import * as THREE from 'three';
-import { lowCar, lowCarLights } from './carro3d.js?v=4.8';
-import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.8';
-import { SHADOW_MATS, blobTex } from './gfx.js?v=4.8';
-import { FleetView } from './frota3d.js?v=4.8';
+import { lowCar, lowCarLights } from './carro3d.js?v=4.9';
+import { KINDS, BEACH, RIVER, CW, CH, coastY, orlaY, riverX, lightOf } from './cidade.js?v=4.9';
+import { SHADOW_MATS, blobTex } from './gfx.js?v=4.9';
+import { FleetView } from './frota3d.js?v=4.9';
 
 const TILE = 200, NX = Math.ceil(CW / TILE), NY = Math.ceil(CH / TILE);
 const rngf = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
