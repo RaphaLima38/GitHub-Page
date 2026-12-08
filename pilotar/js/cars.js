@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=3.8';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=3.9';
 
 export const CARS = [
   {
@@ -10,7 +10,7 @@ export const CARS = [
     look: {
       paint: /carPaint/, glass: n => /glass/i.test(n) && !/blackGlass/.test(n), brake: /brakelight|taillight_running/, head: /headlight_high|led_lights/,
       wheel: o => /chrome_wheels_20x9/.test(o.name) && o.children.length, tire: o => /^Object_4\.?00\d$/.test(o.name), fixed: o => /brakedisc/.test(o.name) && o.children.length,
-      exhaust: [0, 0.5, 1.25], lights: 0.95,
+      exhaust: [0, 0.5, 1.25], lights: 0.95, hl: { type: 'led', col: 0xf4f6ff },
     },
     paints: [['Prata GT', null, '#b9bcc0'], ['Vermelho Guards', 0xa3121b], ['Azul Shark', 0x1f5fa8], ['Verde Python', 0x3f8a33], ['Amarelo Racing', 0xe8b800], ['Preto', 0x101113]],
     credit: 'Modelo 3D "Porsche GT3 RS" de Black Snow (CC BY 4.0), simplificado para a web.',
@@ -23,7 +23,7 @@ export const CARS = [
     look: {
       paint: /Paint_Material/, glass: n => /Window_Material/.test(n), brake: /RED_GLASS/, head: /LightA_Material/, headSoft: true, glassOpacity: 0.95,
       wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
-      exhaust: [0, 0.38, 1.05], lights: 0.95, scale: 100,   // modelo em centímetros
+      exhaust: [0, 0.38, 1.05], lights: 0.95, hl: { type: 'led', col: 0xf6f7ff, I: 64 }, scale: 100,   // modelo em centímetros
     },
     paints: [['Branco Championship', null, '#ecebe6'], ['Vermelho Rallye', 0xb5121b], ['Azul Boost', 0x1d3f8f], ['Cinza Sonic', 0x80868e], ['Preto Cristal', 0x0f1012]],
     credit: 'Modelo 3D "2023 Honda Civic Type R" de Ddiaz Design (CC BY-NC-SA 4.0), simplificado para a web e distribuído sob a mesma licença.',
@@ -36,7 +36,7 @@ export const CARS = [
     look: {
       paint: /^c63color$/, glass: n => n === 'vidrio', brake: /^c63luz_tras$/, brakeSoft: true, head: /^c63luz$/, headSoft: true, covers: /^c63luz2/,
       wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
-      exhaust: [[0.53, 0.28, 0.72], [-0.53, 0.28, 0.72]], lights: 0.55, scale: 100,   // 4 saídas, duas de cada lado
+      exhaust: [[0.53, 0.28, 0.72], [-0.53, 0.28, 0.72]], lights: 0.55, hl: { type: 'led', col: 0xfff6ea, I: 66 }, scale: 100,   // 4 saídas, duas de cada lado
     },
     paints: [['Prata Iridium', null, '#a7aaad'], ['Preto Obsidiana', 0x0e0f11], ['Branco Calcita', 0xe9e9e6], ['Vermelho Fogo', 0x9e0f16], ['Azul Tanzanita', 0x1b2c5a], ['Cinza Palladium', 0x5d6166]],
     credit: 'Modelo 3D "2008 Mercedes-Benz C63 AMG" de Ddiaz Design (CC BY-NC-SA 4.0), simplificado para a web e distribuído sob a mesma licença.',
@@ -49,7 +49,7 @@ export const CARS = [
     look: {
       paint: /^CarPaint$/, glass: n => n === 'Glass', brake: /^(Red_Light|Light\.001)$/, head: /^Light$/, covers: /^(LensGlass|Glass\.001)$/,
       wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
-      exhaust: [[0.555, 0.34, 0.92], [-0.555, 0.34, 0.92]], lights: 0.7,   // escape: duas saídas de cada lado
+      exhaust: [[0.555, 0.34, 0.92], [-0.555, 0.34, 0.92]], lights: 0.7, hl: { type: 'led', col: 0xe8efff, I: 74 },   // escape: duas saídas de cada lado
       dark: /^Titanium$/, darkColor: 0x121212,   // ponteiras do escape em preto (no modelo vinham claras demais)
     },
     paints: [['Branco Pérola', null, '#ecebe7'], ['Cinza Gun Metallic', 0x3c3f44], ['Azul Bayside', 0x1f4f9e], ['Laranja Katsura', 0xd8661c], ['Vermelho Vibrant', 0xa5121b], ['Preto Meteor', 0x0d0e10], ['Prata Ultimate', 0xb3b6ba]],
@@ -63,7 +63,7 @@ export const CARS = [
     look: {
       paint: /^CarPaint$/, glass: n => n === 'window_2', brake: /^material_2(_0|_1)?$/, brakeSoft: true, head: /^material_1$/, headSoft: true, covers: /^Color_B02$/,
       wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: o => /^caliper_[FR][LR]$/.test(o.name),
-      exhaust: [[0.52, 0.26, 0.99], [-0.52, 0.26, 0.99]], lights: 0.75,   // uma saída larga de cada lado
+      exhaust: [[0.52, 0.26, 0.99], [-0.52, 0.26, 0.99]], lights: 0.75, hl: { type: 'xenon' },   // uma saída larga de cada lado
     },
     paints: [['Preto Pitch Black', null, '#111214'], ['Vermelho TorRed', 0xc81d17], ['Laranja Go Mango', 0xe8621a], ['Roxo Plum Crazy', 0x4a1f6e], ['Verde F8', 0x2e4a2c], ['Cinza Destroyer', 0x56595c], ['Branco White Knuckle', 0xe7e7e3], ['Azul IndiGo', 0x1c2a6e]],
     credit: 'Modelo 3D "Dodge Demon HPE1200" de RPMRender (licença padrão do Sketchfab), simplificado para a web.',

@@ -2,7 +2,6 @@
 // Quase tudo aqui é calculado uma vez ao montar a pista (céu dos reflexos, texturas) ou custa só nos pixels de
 // quem usa (pintura com verniz, poças). Nada de reflexo calculado a cada quadro nem de sombra extra.
 import * as THREE from 'three';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 function rngf(seed) { seed = (seed % 2147483647 + 2147483647) % 2147483647 || 1; return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -157,52 +156,252 @@ export function contactShadow(w, l, opacity) {
   m.rotation.x = -Math.PI / 2; m.renderOrder = 1;
   return m;
 }
-// brilho no chão (luz de freio à noite)
-let GLOW = null;
-export function glowQuad(col, w, l) {
-  if (!GLOW) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); GLOW = new THREE.CanvasTexture(c); }
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshBasicMaterial({ color: col, map: GLOW, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }));
-  m.rotation.x = -Math.PI / 2; m.renderOrder = 1;
-  return m;
-}
 
-// ---------------------------------------------------------------- cenário: variação, poças e cantos escuros
-// Um remendo nos materiais do cenário (uma leitura de textura a mais por pixel):
+// ---------------------------------------------------------------- cenário: variação, poças, cantos escuros e postes
+// Um remendo nos materiais do cenário:
 // - chão e asfalto: o tom varia devagar pelo mundo (some a repetição da textura); na chuva, poças lisas e escuras
-//   que espelham o céu, os postes e os faróis;
+//   que espelham o céu, os postes e os faróis; à noite, a luz de todos os postes (ver LampSystem);
 // - prédios, muros, troncos: escurecem perto do chão (a luz do céu chega menos rente ao solo).
-export function sceneryPatch(mat, { flat, wet, scale = 45, amt = 0.12 }) {
+export function sceneryPatch(mat, { flat, wet, scale = 45, amt = 0.12, full = true, lamps = null, hl = null }) {
   if (mat.userData.gfx) return; mat.userData.gfx = true;
-  const puddle = wet && flat && mat.roughness < 0.5;
+  const puddle = full && wet && flat && mat.roughness < 0.5, lit = flat && lamps, beam = flat && hl, kg = lit || beam ? albedoGain(mat) : 1;
   mat.onBeforeCompile = sh => {
     sh.uniforms.tGN = { value: noiseTex() };
+    if (lit) { Object.assign(sh.uniforms, lamps.U); sh.defines = { ...sh.defines, GFX_LAMPS: '', GFX_K: lamps.K }; }
+    if (beam) Object.assign(sh.uniforms, hl);
+    if (lit || beam) sh.defines = { ...sh.defines, GFX_KG: kg.toFixed(3) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 gw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n gw = instanceMatrix * gw;\n#endif\n vWp = (modelMatrix * gw).xyz; }');
-    let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform sampler2D tGN;');
-    if (flat) {
+    let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform sampler2D tGN;\n' + (lit ? LAMP_PARS : '') + (beam ? HL_PARS : ''));
+    if (flat && full) {
       f = f.replace('#include <map_fragment>', `#include <map_fragment>\n{ vec4 gn = texture2D(tGN, vWp.xz / ${scale.toFixed(1)}); diffuseColor.rgb *= 1.0 + ${amt.toFixed(3)} * (gn.r - 0.5) * 2.0 + ${(amt * 0.5).toFixed(3)} * (gn.b - 0.5); }`);
       // poça: a água enche os vãos da brita (superfície lisa, sem o relevo) e fica mais escura e brilhante
       if (puddle) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nfloat pd = smoothstep(0.55, 0.66, texture2D(tGN, vWp.xz / 38.0 + 0.37).g); roughnessFactor = mix(roughnessFactor, 0.14, pd); diffuseColor.rgb *= 1.0 - 0.22 * pd;')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, pd));');
-    } else f = f.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 2.6, vWp.y)) * (1.0 + 0.08 * (texture2D(tGN, vWp.xz / 30.0 + vWp.y / 60.0).r - 0.5));');
+    } else if (!flat) f = f.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 2.6, vWp.y)) * (1.0 + 0.08 * (texture2D(tGN, vWp.xz / 30.0 + vWp.y / 60.0).r - 0.5));');
+    if (lit || beam) f = f.replace('#include <lights_fragment_begin>', spotKG())
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + (lit ? LAMP_FRAG : '') + (beam ? HL_FRAG : ''));
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'gfx' + (flat ? 1 : 0) + (puddle ? 1 : 0) + scale + amt;
+  mat.customProgramCacheKey = () => 'gfx' + (flat ? 1 : 0) + (puddle ? 1 : 0) + (full ? 1 : 0) + (lit ? 'L' + lamps.K : '') + (beam ? 'H' : '') + kg.toFixed(2) + scale + amt;
   mat.needsUpdate = true;
+}
+// O asfalto do jogo à noite é bem mais escuro que o de verdade (deixa a noite escura sem apagar o resto). Para a luz
+// das lâmpadas (postes, faróis) o chão responde como asfalto real: ganho = refletância de asfalto ÷ a do material.
+function albedoGain(m) {
+  let l = 0.2126 * m.color.r + 0.7152 * m.color.g + 0.0722 * m.color.b;
+  const img = m.map && m.map.image;
+  if (m.userData.albedo) l *= m.userData.albedo;   // (textura com faixas e brita: vale a do asfalto)
+  else if (img && img.width) try {
+    const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 8, 8);
+    const d = x.getImageData(0, 0, 8, 8).data, lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; let a = 0;
+    for (let i = 0; i < d.length; i += 4) a += 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]);
+    l *= a / 64;
+  } catch (e) {}
+  return Math.min(3.5, Math.max(1, 0.07 / Math.max(l, 1e-3)));
+}
+// as luzes de cone (postes, faróis) com o ganho do chão só na parte difusa (o brilho do molhado continua o real)
+let LFB = null;
+function spotKG() {
+  if (LFB) return LFB;
+  const c = THREE.ShaderChunk.lights_fragment_begin, a = c.indexOf('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )'), e = c.indexOf('#endif', c.indexOf('#pragma unroll_loop_end', a)) + 6;
+  return (LFB = a < 0 ? c : c.slice(0, a) + '{ vec3 gDC = material.diffuseColor; material.diffuseColor *= GFX_KG;\n' + c.slice(a, e) + '\nmaterial.diffuseColor = gDC; }\n' + c.slice(e));
 }
 // passa o remendo em tudo do cenário que já está na cena (carros entram depois e ficam de fora)
 const BB = new THREE.Box3();
-export function patchScenery(scene, wet) {
+export function patchScenery(scene, wet, { full = true, lamps = null, hl = null } = {}) {
   scene.traverse(o => {
     if (!o.isMesh || !o.material) return;
     for (const m of [].concat(o.material)) {
       if (!m.isMeshStandardMaterial || m.transparent || m.roughness < 0.2 || m.userData.gfx) continue;   // água e vidro ficam de fora
       const flat = !o.isInstancedMesh && (o.userData.ground || (BB.setFromObject(o), BB.max.y - BB.min.y < 0.25));
-      if (!flat && (!o.castShadow || m.metalness > 0.5)) continue;   // detalhes soltos (placas, luminárias) e metal ficam como estão
-      sceneryPatch(m, { flat, wet, scale: o.userData.ground ? 70 : 45, amt: o.userData.ground ? 0.14 : 0.06 });
+      if (!flat && (!full || !o.castShadow || m.metalness > 0.5)) continue;   // detalhes soltos (placas, luminárias) e metal ficam como estão
+      if (flat && !full && !lamps && !hl) continue;
+      sceneryPatch(m, { flat, wet, full, lamps, hl, scale: o.userData.ground ? 70 : 45, amt: o.userData.ground ? 0.14 : 0.06 });
     }
   });
 }
+
+// ---------------------------------------------------------------- postes de luz
+// Cada poste é uma luz de verdade apontada para baixo (cone largo, cai com o quadrado da distância, como uma lâmpada).
+// Não dá para ter centenas de luzes ligadas ao mesmo tempo, então:
+// - os K postes mais perto da câmera viram luzes reais do motor: iluminam e dão brilho no carro, na fumaça e no chão,
+//   e os mais próximos fazem sombra (o carro passando embaixo);
+// - a luz de TODOS os postes no chão fica gravada num mapa de luz calculado uma vez, com exatamente a mesma conta
+//   da luz real; no chão, a parte dos postes que estão "reais" no momento é descontada do mapa (sem somar duas vezes
+//   e sem emenda quando um poste troca de um jeito para o outro).
+const LAMP_PARS = `
+uniform sampler2D tLm; uniform vec4 uLm; uniform float uLmK, uLdk; uniform vec3 uLampCol; uniform vec4 uLs;
+#if GFX_K > 0
+uniform vec4 uLp[GFX_K]; uniform vec3 uLd[GFX_K];
+#endif
+`;
+// Facho do farol e luz da lanterna no chão. Um farol baixo bate no asfalto quase de raspão: pela conta física quase
+// nada chega ao chão visto de cima (e o asfalto à noite é escuro). Então no chão a luz de cada farol tem a forma de um
+// facho de verdade (abre em leque, mais longo do lado direito, apaga suave no fim) e ilumina a cor do chão (marcas de
+// pneu e poças continuam por baixo dela); os carros e muros recebem a luz real (SpotLight) do mesmo farol.
+// uHp: x, início do facho, z, alcance; uHd: direção x, abertura, direção z, meia largura na saída; uHc: cor × força
+export const HL_N = 6;
+const HL_PARS = `uniform vec4 uHp[${HL_N}]; uniform vec4 uHd[${HL_N}]; uniform vec3 uHc[${HL_N}];`;
+const HL_FRAG = `
+{ vec3 hs = vec3(0.0);
+  for (int i = 0; i < ${HL_N}; i++) { vec3 C = uHc[i]; if (C.r + C.g + C.b > 0.0) {
+    vec4 P = uHp[i], D = uHd[i]; vec2 r = vWp.xz - P.xz; float f = dot(r, D.xz), s = dot(r, vec2(-D.z, D.x));
+    float R = P.w * (s > 0.0 ? 1.15 : 1.0), hw = D.w + max(f, 0.0) * D.y;
+    hs += C * (1.0 - smoothstep(0.4, 1.0, abs(s) / hw)) * smoothstep(0.0, P.y, f) * (1.0 - smoothstep(0.3 * R, R, f));
+  } }
+  reflectedLight.directDiffuse += hs * GFX_KG * BRDF_Lambert(material.diffuseColor); }
+`;
+export function beamUniforms() {
+  return { uHp: { value: Array.from({ length: HL_N }, () => new THREE.Vector4()) }, uHd: { value: Array.from({ length: HL_N }, () => new THREE.Vector4(1, 0, 0, 1)) }, uHc: { value: Array.from({ length: HL_N }, () => new THREE.Vector3()) } };
+}
+const LAMP_FRAG = `
+{ float lb = texture2D(tLm, (vWp.xz - uLm.xy) * uLm.zw).r; lb = lb * lb * uLmK;
+#if GFX_K > 0
+  for (int i = 0; i < GFX_K; i++) { if (uLp[i].w > 0.5) {
+    vec3 Lv = uLp[i].xyz - vWp; float d = length(Lv); vec3 l = Lv / d;
+    float at = 1.0 / max(pow(d, uLdk), 0.01) * pow2(saturate(1.0 - pow4(d / uLs.z)));
+    lb -= uLs.w * max(l.y, 0.0) * smoothstep(uLs.x, uLs.y, dot(l, uLd[i])) * at;
+  } }
+#endif
+  reflectedLight.directDiffuse += max(lb, 0.0) * GFX_KG * uLampCol * BRDF_Lambert(material.diffuseColor); }
+`;
+export class LampSystem {
+  // def: { list: [[hx, hy, hz, tx, tz], ...] (lâmpada e o ponto do chão para onde aponta), period: 0 | período em x,
+  //        color, angle, pen, cut (alcance), E0 (luz no chão logo abaixo), decay (queda com a distância; < 2 imita a
+  //        luminária de rua, que joga mais luz para os lados e deixa a poça mais uniforme) }
+  constructor(scene, def, { K = 0, KS = 0, map = 512 } = {}) {
+    this.def = def; this.K = K; this.KS = KS; this.list = def.list; this.period = def.period || 0;
+    const h0 = def.list.reduce((a, l) => a + l[1], 0) / def.list.length;
+    const dk = def.decay ?? 2, I = this.I = def.E0 * h0 ** dk, cut = def.cut, coneCos = Math.cos(def.angle), penCos = Math.cos(def.angle * (1 - def.pen));
+    const col = new THREE.Color(def.color);
+    // mapa de luz de todos os postes (raiz quadrada guardada em 8 bits: degradê suave mesmo no escuro)
+    let x0, z0, sx, sz, ts;
+    if (this.period) { ts = 0.5; x0 = 0; sx = this.period; const zs = def.list.map(l => l[4]); z0 = Math.min(...zs) - cut; sz = Math.max(...zs) + cut - z0; }
+    else {
+      const xs = def.list.map(l => l[3]), zs = def.list.map(l => l[4]);
+      x0 = Math.min(...xs) - cut; z0 = Math.min(...zs) - cut; sx = Math.max(...xs) + cut - x0; sz = Math.max(...zs) + cut - z0;
+      ts = Math.max(0.75, Math.max(sx, sz) / 2048);
+    }
+    const W = Math.max(2, Math.ceil(sx / ts)), H = Math.max(2, Math.ceil(sz / ts)), E = new Float32Array(W * H);
+    const lamps = this.period ? [-1, 0, 1, 2].flatMap(k => def.list.map(l => [l[0] + k * this.period, l[1], l[2], l[3] + k * this.period, l[4]])) : def.list;
+    for (const [hx, hy, hz, tx, tz] of lamps) {
+      let dx = hx - tx, dy = hy, dz = hz - tz; const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+      const i0 = Math.max(0, Math.floor((hx - cut - x0) / ts)), i1 = Math.min(W - 1, Math.ceil((hx + cut - x0) / ts));
+      const j0 = Math.max(0, Math.floor((hz - cut - z0) / ts)), j1 = Math.min(H - 1, Math.ceil((hz + cut - z0) / ts));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const px = x0 + (i + 0.5) * ts, pz = z0 + (j + 0.5) * ts, lx = hx - px, ly = hy, lz = hz - pz, d = Math.hypot(lx, ly, lz);
+        if (d >= cut) continue;
+        const sp = sstep(coneCos, penCos, (lx * dx + ly * dy + lz * dz) / d); if (sp <= 0) continue;
+        const q = 1 - (d / cut) ** 4;
+        E[j * W + i] += I * (ly / d) * sp * q * q / Math.max(d ** dk, 0.01);
+      }
+    }
+    let mx = 1e-6; for (const v of E) mx = Math.max(mx, v);
+    const D = new Uint8Array(W * H); for (let k = 0; k < E.length; k++) D[k] = Math.round(Math.sqrt(E[k] / mx) * 255);
+    const tex = this.tex = new THREE.DataTexture(D, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+    tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.wrapS = this.period ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping; tex.needsUpdate = true;
+    this.U = {
+      tLm: { value: tex }, uLm: { value: new THREE.Vector4(x0, z0, 1 / (W * ts), 1 / (H * ts)) }, uLmK: { value: mx }, uLampCol: { value: col },
+      uLs: { value: new THREE.Vector4(coneCos, penCos, cut, I) }, uLdk: { value: dk },
+    };
+    if (K) { this.U.uLp = { value: Array.from({ length: K }, () => new THREE.Vector4()) }; this.U.uLd = { value: Array.from({ length: K }, () => new THREE.Vector3(0, 1, 0)) }; }
+    // as luzes reais (número fixo: trocar a quantidade obrigaria a recompilar os materiais)
+    this.lights = []; this.slot = new Array(K).fill(null);
+    for (let k = 0; k < K; k++) {
+      const L = new THREE.SpotLight(col, 0, cut, def.angle, def.pen, dk);
+      if (k < KS) { L.castShadow = true; L.shadow.mapSize.set(map, map); L.shadow.bias = -0.0006; L.shadow.normalBias = 0.04; L.shadow.camera.near = 0.5; L.shadow.camera.far = cut; L.shadow.autoUpdate = false; L.shadow.radius = 2; }
+      scene.add(L, L.target); this.lights.push(L);
+    }
+    this.t = 0;
+  }
+  // escolhe os postes mais perto do centro da tela; sombra só é refeita quando um carro passa perto
+  update(dt, cx, cz, cars) {
+    if (!this.K) return;
+    this.t -= dt;
+    if (this.t <= 0) {
+      this.t = 0.12;
+      let cand = this.list;
+      if (this.period) { const P = this.period, k0 = Math.floor(cx / P) - 2; cand = []; for (let k = k0; k <= k0 + 4; k++) for (const l of this.list) cand.push([l[0] + k * P, l[1], l[2], l[3] + k * P, l[4], 'p' + k + ':' + l[2]]); }
+      const best = cand.map((l, i) => [l, (l[3] - cx) ** 2 + (l[4] - cz) ** 2, l[5] || i]).sort((a, b) => a[1] - b[1]).slice(0, this.K);
+      // mantém no mesmo "encaixe" o poste que continua na lista (evita refazer sombra à toa)
+      const keep = new Set(best.map(b => b[2])), free = [];
+      for (let k = 0; k < this.K; k++) if (!this.slot[k] || !keep.has(this.slot[k][2])) { this.slot[k] = null; free.push(k); }
+      const used = new Set(this.slot.filter(Boolean).map(s => s[2]));
+      for (const b of best) if (!used.has(b[2])) { const k = free.shift(); if (k === undefined) break; this.slot[k] = b; this.assign(k, b[0]); }
+      // sombras: os mais próximos (encaixes de sombra trocam de poste se outro ficou mais perto)
+      if (this.KS) {
+        const order = this.slot.map((s, k) => [k, s ? s[1] : 1e12]).sort((a, b) => a[1] - b[1]).slice(0, this.KS).map(a => a[0]);
+        for (let k = 0; k < this.KS; k++) if (this.slot[k] && !order.includes(k)) { const kk = order.find(o => o >= this.KS); if (kk !== undefined) { const t = this.slot[k]; this.slot[k] = this.slot[kk]; this.slot[kk] = t; this.assign(k, this.slot[k][0]); this.assign(kk, this.slot[kk][0]); order.splice(order.indexOf(kk), 1, k); } }
+      }
+    }
+    for (let k = 0; k < this.KS; k++) {
+      const L = this.lights[k], s = this.slot[k]; if (!s) continue;
+      if (cars.some(c => (c.x - s[0][3]) ** 2 + (c.y - s[0][4]) ** 2 < (this.def.cut * 0.8) ** 2)) L.shadow.needsUpdate = true;
+    }
+  }
+  assign(k, l) {
+    const L = this.lights[k], [hx, hy, hz, tx, tz] = l;
+    L.position.set(hx, hy, hz); L.target.position.set(tx, 0, tz); L.target.updateMatrixWorld(); L.updateMatrixWorld();
+    L.intensity = this.I; if (L.castShadow) L.shadow.needsUpdate = true;
+    this.U.uLp.value[k].set(hx, hy, hz, 1); this.U.uLd.value[k].set(hx - tx, hy, hz - tz).normalize();
+  }
+  setShadows(on) { for (let k = 0; k < this.KS; k++) this.lights[k].castShadow = on; }
+  dispose() { this.tex.dispose(); for (const L of this.lights) { if (L.shadow.map) L.shadow.map.dispose(); L.removeFromParent(); L.target.removeFromParent(); } }
+}
+
+// ---------------------------------------------------------------- faróis
+// Cada carro com o seu tipo de farol: cor (temperatura), força, abertura do facho e alcance.
+// I/angle/pen/dist: a luz real (carros, muros); G/R/sp/near: o facho no chão (força, alcance, abertura, onde começa)
+export const HEADLIGHTS = {
+  led: { col: 0xf3f6ff, I: 60, angle: 0.5, pen: 0.45, dist: 60, G: 1.4, R: 30, sp: 0.42, near: 2.4 },
+  xenon: { col: 0xe1eaff, I: 70, angle: 0.48, pen: 0.35, dist: 65, G: 1.7, R: 34, sp: 0.38, near: 2.2 },
+  halogen: { col: 0xffd9a8, I: 40, angle: 0.56, pen: 0.6, dist: 45, G: 1.0, R: 24, sp: 0.5, near: 3 },
+};
+// máscara do facho baixo (só onde o farol faz sombra, no Ultra): corte reto em cima, degrau subindo para o lado da
+// calçada, miolo forte logo abaixo do corte e o chão perto do carro mais fraco
+let BEAM = null;
+export function beamTex() {
+  if (BEAM) return BEAM;
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), img = x.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = (i + 0.5) / N * 2 - 1, v = 1 - (j + 0.5) / N * 2;          // v: +1 em cima
+    const cutY = 0.12 + (u > 0.08 ? Math.min(0.22, (u - 0.08) * 0.9) : 0);  // degrau de 15° para a direita
+    const top = sstep(cutY + 0.03, cutY - 0.03, v), hot = Math.exp(-((u * 1.4) ** 2) - ((v - cutY + 0.18) * 2.6) ** 2);
+    const near = 0.35 + 0.65 * sstep(-1, cutY - 0.1, v), side = sstep(1, 0.55, Math.abs(u));
+    const a = Math.min(1, top * side * (0.25 * near + 0.95 * hot)) * 255;
+    img.data.set([a, a, a, 255], (j * N + i) * 4);
+  }
+  x.putImageData(img, 0, 0);
+  BEAM = new THREE.CanvasTexture(c); BEAM.colorSpace = THREE.SRGBColorSpace;
+  return BEAM;
+}
+
+// ---------------------------------------------------------------- marcas de pneu
+// escurecem o que já está no chão (multiplicando): sob a luz do farol, do poste ou do freio a marca continua
+// iluminada, só mais escura, em vez de ficar uma tinta preta por cima da luz
+export function skidMaterial(prof) {
+  return new THREE.ShaderMaterial({
+    uniforms: { prof: { value: prof }, fogColor: { value: new THREE.Color() }, fogNear: { value: 1 }, fogFar: { value: 1000 } },
+    vertexShader: 'attribute vec4 aCol; varying float vA; varying vec2 vUv; varying float vFd; void main(){ vA = aCol.a; vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vFd = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform sampler2D prof; uniform float fogNear, fogFar; varying float vA; varying vec2 vUv; varying float vFd; void main(){ float a = vA * texture2D(prof, vUv).r * (1.0 - smoothstep(fogNear, fogFar, vFd)); gl_FragColor = vec4(vec3(1.0 - 0.9 * a), 1.0); }',
+    fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
+  });
+}
+
+// ---------------------------------------------------------------- níveis de qualidade
+// r: ordem; pr: densidade de pixels máxima; aa: antisserrilhado do próprio canvas; shadow: mapa de sombra do sol;
+// post: pós-processamento (amostras MSAA e níveis do brilho); full: remendo completo do cenário; tex: resolução do asfalto;
+// K/KS: postes como luz real / com sombra; hlSh: farol do jogador com sombra e facho recortado; tail: luz da lanterna no chão
+export const QUALITY = {
+  minimo: { r: 0, pr: 0.75, aa: false, shadow: 0, post: null, paint: false, full: false, normal: false, tex: 1, K: 0, KS: 0, hlSh: false, rain: 500, skids: 1500, smoke: 'minimo', flames: 0, crown: 0 },
+  baixo: { r: 1, pr: 1, aa: false, shadow: 0, post: null, paint: false, full: false, normal: false, tex: 1, K: 0, KS: 0, hlSh: false, rain: 1000, skids: 3000, smoke: 'baixo', flames: 0, crown: 0 },
+  medio: { r: 2, pr: 1.5, aa: true, shadow: 1024, post: null, paint: true, full: true, normal: true, tex: 1, K: 4, KS: 0, hlSh: false, rain: 2000, skids: 9000, smoke: 'medio', flames: 36, crown: 1 },
+  alto: { r: 3, pr: 2, aa: true, shadow: 2048, post: { samples: 4, mips: 5 }, paint: true, full: true, normal: true, tex: 2, K: 6, KS: 2, hlSh: false, rain: 3200, skids: 9000, smoke: 'alto', flames: 64, crown: 1 },
+  ultra: { r: 4, pr: 3, aa: true, shadow: 4096, post: { samples: 8, mips: 6 }, paint: true, full: true, normal: true, tex: 4, K: 10, KS: 4, hlSh: true, rain: 5200, skids: 16000, smoke: 'ultra', flames: 96, crown: 1 },
+};
+
 // "sombra de ambiente" no chão em volta das bases (prédios, casas): faixa escura que some para fora
 export function aoSkirts(rects, w = 2.4, a = 0.34) {
   const P = [], C = [], I = [];
@@ -245,17 +444,70 @@ const GRADES = {
   garagem: { sat: 1.04, con: 1.05, gain: [1, 1, 1], lift: [0, 0, 0], vig: 0.45 },
 };
 export function gradeKey(tname, th) { const t = tname.replace(/^c/, ''); return th.rain ? 'chuva' : GRADES[t] ? t : 'dia'; }
-export function gradePass(key) {
-  const p = new OutputPass(), G = GRADES[key] || GRADES.dia;
-  Object.assign(p.uniforms, { uSat: { value: G.sat }, uCon: { value: G.con }, uGain: { value: new THREE.Vector3(...G.gain) }, uLift: { value: new THREE.Vector3(...G.lift) }, uVig: { value: G.vig } });
-  const fs = p.material.fragmentShader, end = fs.lastIndexOf('}');
-  p.material.fragmentShader = fs.slice(0, end).replace('varying vec2 vUv;', 'varying vec2 vUv; uniform float uSat, uCon, uVig; uniform vec3 uGain, uLift;') + `
-    vec3 gc = gl_FragColor.rgb; float gl = dot(gc, vec3(0.2126, 0.7152, 0.0722));
-    gc = mix(vec3(gl), gc, uSat); gc = (gc - 0.5) * uCon + 0.5; gc = gc * uGain + uLift;
-    vec2 q = vUv - 0.5; gc *= 1.0 - uVig * dot(q, q) * 1.6;
-    gc += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-    gl_FragColor.rgb = clamp(gc, 0.0, 1.0);
-  }`;
-  p.material.needsUpdate = true;
-  return p;
+// ---------------------------------------------------------------- pós-processamento (Alta e Ultra)
+// 1) a cena com antisserrilhado MSAA numa imagem HDR; 2) o brilho: a imagem é reduzida à metade várias vezes (só o que
+// passa do limite) e ampliada de volta somando os níveis (filtro "dual", poucas leituras por pixel, tudo em resolução
+// baixa); 3) uma passada final na tela: soma o brilho, aplica a exposição, o tom de filme (ACES), a cor do horário,
+// a vinheta e um pontilhado mínimo contra faixas no degradê. Três ou quatro passadas pequenas + uma cheia.
+const PVS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const DOWN = `uniform sampler2D t; uniform vec2 tx; uniform float thr; varying vec2 vUv;
+vec3 pre(vec3 c){ c = min(c, vec3(64.0)); if (thr < 0.0) return c; float l = max(c.r, max(c.g, c.b)); return c * (max(l - thr, 0.0) / max(l, 1e-4)); }
+void main(){ vec3 s = pre(texture2D(t, vUv).rgb) * 4.0 + pre(texture2D(t, vUv + tx * vec2(-1.0, -1.0)).rgb) + pre(texture2D(t, vUv + tx * vec2(1.0, -1.0)).rgb)
+  + pre(texture2D(t, vUv + tx * vec2(-1.0, 1.0)).rgb) + pre(texture2D(t, vUv + tx * vec2(1.0, 1.0)).rgb); gl_FragColor = vec4(s / 8.0, 1.0); }`;
+const UP = `uniform sampler2D t, tUp; uniform vec2 tx; varying vec2 vUv;
+void main(){ vec3 s = texture2D(tUp, vUv + tx * vec2(-2.0, 0.0)).rgb + texture2D(tUp, vUv + tx * vec2(2.0, 0.0)).rgb + texture2D(tUp, vUv + tx * vec2(0.0, -2.0)).rgb + texture2D(tUp, vUv + tx * vec2(0.0, 2.0)).rgb
+  + (texture2D(tUp, vUv + tx * vec2(-1.0, -1.0)).rgb + texture2D(tUp, vUv + tx * vec2(1.0, -1.0)).rgb + texture2D(tUp, vUv + tx * vec2(-1.0, 1.0)).rgb + texture2D(tUp, vUv + tx * vec2(1.0, 1.0)).rgb) * 2.0;
+  gl_FragColor = vec4(texture2D(t, vUv).rgb + s / 12.0, 1.0); }`;
+const FINAL = `uniform sampler2D tScene, tBloom; uniform float uBloom, uExp, uSat, uCon, uVig; uniform vec3 uGain, uLift; varying vec2 vUv;
+vec3 gfxRRT(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
+vec3 gfxACES(vec3 c){ const mat3 I = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+  const mat3 O = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+  c *= uExp / 0.6; c = I * c; c = gfxRRT(c); c = O * c; return clamp(c, 0.0, 1.0); }
+vec3 gfxSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main(){
+  vec3 c = texture2D(tScene, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
+  c = gfxSRGB(gfxACES(c));
+  float gl = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(gl), c, uSat); c = (c - 0.5) * uCon + 0.5; c = c * uGain + uLift;
+  vec2 q = vUv - 0.5; c *= 1.0 - uVig * dot(q, q) * 1.6;
+  c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`;
+export class Post {
+  constructor(renderer, { samples = 4, mips = 5 } = {}) {
+    this.r = renderer; const ms = Math.min(samples, renderer.capabilities.maxSamples || 4);
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: ms });
+    this.down = Array.from({ length: mips }, rt); this.up = Array.from({ length: mips }, rt);
+    const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: PVS, fragmentShader: fs, depthTest: false, depthWrite: false, toneMapped: false });
+    this.mDown = mat(DOWN, { t: { value: null }, tx: { value: new THREE.Vector2() }, thr: { value: 1 } });
+    this.mUp = mat(UP, { t: { value: null }, tUp: { value: null }, tx: { value: new THREE.Vector2() } });
+    this.mFinal = mat(FINAL, { tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0.3 }, uExp: { value: 1 }, uSat: { value: 1 }, uCon: { value: 1 }, uVig: { value: 0.3 }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uLift: { value: new THREE.Vector3() } });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false;
+    this.qs = new THREE.Scene(); this.qs.add(this.quad); this.qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.bloom = 0.3; this.thr = 5;
+  }
+  setSize(w, h) {
+    this.rt.setSize(w, h);
+    for (let i = 0; i < this.down.length; i++) { w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); this.down[i].setSize(w, h); this.up[i].setSize(w, h); }
+  }
+  setGrade(key, bloom, thr) {
+    const G = GRADES[key] || GRADES.dia, U = this.mFinal.uniforms;
+    U.uSat.value = G.sat; U.uCon.value = G.con; U.uVig.value = G.vig; U.uGain.value.set(...G.gain); U.uLift.value.set(...G.lift);
+    this.bloom = bloom; this.thr = thr;
+  }
+  pass(m, target) { this.quad.material = m; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
+  render(scene, camera, bloom = true) {
+    const r = this.r, D = this.down, Up = this.up, n = D.length, F = this.mFinal.uniforms;
+    r.setRenderTarget(this.rt); r.render(scene, camera);
+    if (!bloom || this.bloom <= 0) { F.tScene.value = F.tBloom.value = this.rt.texture; F.uBloom.value = 0; F.uExp.value = r.toneMappingExposure; this.pass(this.mFinal, null); return; }
+    let src = this.rt;
+    for (let i = 0; i < n; i++) {
+      const u = this.mDown.uniforms; u.t.value = src.texture; u.tx.value.set(1 / src.width, 1 / src.height); u.thr.value = i ? -1 : this.thr;
+      this.pass(this.mDown, D[i]); src = D[i];
+    }
+    let up = D[n - 1];
+    for (let i = n - 2; i >= 0; i--) { const u = this.mUp.uniforms; u.t.value = D[i].texture; u.tUp.value = up.texture; u.tx.value.set(0.5 / up.width, 0.5 / up.height); this.pass(this.mUp, Up[i]); up = Up[i]; }
+    F.tScene.value = this.rt.texture; F.tBloom.value = up.texture; F.uBloom.value = this.bloom / n; F.uExp.value = r.toneMappingExposure;
+    this.pass(this.mFinal, null);
+  }
+  dispose() { this.rt.dispose(); for (const t of [...this.down, ...this.up]) t.dispose(); for (const m of [this.mDown, this.mUp, this.mFinal]) m.dispose(); }
 }

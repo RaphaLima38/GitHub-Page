@@ -41,7 +41,7 @@ function sparkTex() {
 
 export class ExhaustFx {
   // outlets: posições locais das saídas (no grupo do carro); scene: onde ficam as faíscas (no mundo)
-  constructor(scene, root, outlets, { q = 'medio', night = false, size = 1 } = {}) {
+  constructor(scene, root, outlets, { q = 'medio', n, night = false, size = 1 } = {}) {
     this.root = root; this.size = size; this.t = 0; this.next = 0; this.q = q;
     this.fl = outlets.map((p, i) => {
       const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -50,7 +50,7 @@ export class ExhaustFx {
       return { m, mat, p: p.clone(), life: 1, dur: 0.1, len: 0, rad: 0, str: 0 };
     });
     // faíscas (no mundo: ficam para trás quando o carro anda)
-    this.N = q === 'baixo' ? 0 : q === 'alto' ? 64 : 36;
+    this.N = n ?? (q === 'baixo' ? 0 : q === 'alto' ? 64 : 36);
     if (this.N) {
       const g = new THREE.BufferGeometry(); this.pos = new Float32Array(this.N * 3); this.col = new Float32Array(this.N * 3);
       g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
@@ -59,7 +59,7 @@ export class ExhaustFx {
       this.sp = Array.from({ length: this.N }, () => ({ x: 0, y: -9, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1 })); this.si = 0;
     }
     // clarão à noite (a luz existe sempre, com intensidade 0, para não recompilar os materiais)
-    if (night && q !== 'baixo') {
+    if (night && this.N) {
       const c = outlets.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / outlets.length);
       this.light = new THREE.PointLight(0xff8a3a, 0, 7, 2); this.light.position.set(c.x, c.y + 0.2, c.z - 0.5); root.add(this.light);
     }

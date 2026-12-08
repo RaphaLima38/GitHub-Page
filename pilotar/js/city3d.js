@@ -4,7 +4,7 @@
 // rotatória com chafariz e o trânsito andando.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { coastY, CW, CH, GX, GY } from './city.js?v=3.8';
+import { coastY, CW, CH, GX, GY } from './city.js?v=3.9';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // buffer de triângulos no chão (normal para cima), com UV no mundo
@@ -61,7 +61,7 @@ export function lowCarLights() {
 export function buildCity(W, T, { canvasTex, noiseFill, asphaltFill, bumpFrom, aoSkirts, crownGeo }) {
   resetFx();
   const before = new Set(W.scene.children);
-  const S = W.scene, th = W.theme, night = !!th.lamps, wet = !!th.wet, low = W.q === 'baixo', r = rngf(777);
+  const S = W.scene, th = W.theme, night = !!th.lamps, wet = !!th.wet, low = W.Q.r < 2, r = rngf(777);
   // ------------------------------------------------ asfalto (ruas, rotatória, estacionamentos) e marcações
   const asph = new Flat(9);
   const idMap = new Int16Array(T.GW * T.GH).fill(-1);   // qual via passa em cada célula (cruzamentos não levam faixa pintada)
@@ -87,7 +87,7 @@ export function buildCity(W, T, { canvasTex, noiseFill, asphaltFill, bumpFrom, a
   for (const o of T.roundabouts) { asph.fan(o.x, o.y, o.r, 0.021, 64); const R = o.r + 2; for (let gy = Math.floor((o.y - R) / T.CS); gy <= (o.y + R) / T.CS; gy++) for (let gx = Math.floor((o.x - R) / T.CS); gx <= (o.x + R) / T.CS; gx++) if (Math.hypot((gx + 0.5) * T.CS - o.x, (gy + 0.5) * T.CS - o.y) < R) idMap[gy * T.GW + gx] = -3; }
   for (const l of T.lots) asph.quad([l.x0, l.y0], [l.x1, l.y0], [l.x1, l.y1], [l.x0, l.y1], 0.019);
   const isX = (x, y) => { const gx = Math.floor(x / T.CS), gy = Math.floor(y / T.CS); if (gx < 0 || gy < 0 || gx >= T.GW || gy >= T.GH) return true; return idMap[gy * T.GW + gx] === -3; };
-  const aTex = canvasTex(W.q === 'alto' ? 512 : 256, W.q === 'alto' ? 512 : 256, (x, w, h) => {
+  const aTex = canvasTex(256 * W.Q.tex, 256 * W.Q.tex, (x, w, h) => {
     asphaltFill(x, w, h, th.road, 9);
     const rr = rngf(3); for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(0,0,0,${0.04 + rr() * 0.06})`; x.beginPath(); x.ellipse(rr() * w, rr() * h, 4 + rr() * 16, 2 + rr() * 8, rr() * 3, 0, 6.3); x.fill(); }
   });
@@ -326,15 +326,8 @@ export function buildCity(W, T, { canvasTex, noiseFill, asphaltFill, bumpFrom, a
     const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = V3(0, 1, 0);
     poles.forEach(([x, y, a], i) => { m.compose(V3(x, 0, y), qq.setFromAxisAngle(up, a), V3(1, 1, 1)); pole.setMatrixAt(i, m); head.setMatrixAt(i, m); });
     pole.castShadow = true; S.add(pole, head);
-    if (night) {
-      const poolTex = canvasTex(128, 128, (x, w, h) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,200,120,.24)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); }, false);
-      const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: th.lamps }), pools.length);
-      const q2 = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-      pools.forEach(([x, y], i) => { m.compose(V3(x, 0.06, y), q2, V3(17, 17, 17)); pool.setMatrixAt(i, m); });
-      pool.renderOrder = 1; S.add(pool);
-      W.lampPos = pools; W.lampLights = [];
-      if (!low) for (let i = 0; i < 6; i++) { const L = new THREE.PointLight(th.lamps, 0, 24, 1.6); S.add(L); W.lampLights.push(L); }
-    }
+    // à noite cada luminária é uma luz de verdade (ver G.LampSystem), da ponta do braço para a rua
+    if (night) W.lampDef = { list: poles.map(([x, y, a], i) => [x + Math.cos(a) * 1.3, 6.85, y - Math.sin(a) * 1.3, pools[i][0], pools[i][1]]), color: th.lamps, angle: 1.15, pen: 0.3, cut: 28, E0: 4, decay: 1 };
   }
 
   // ------------------------------------------------ carros estacionados e o trânsito

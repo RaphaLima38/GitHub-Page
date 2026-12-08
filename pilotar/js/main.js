@@ -1,11 +1,11 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.8';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.8';
-import { World, LADDER } from './render.js?v=3.8';
-import { Snd } from './audio.js?v=3.8';
-import { CARS, carById } from './cars.js?v=3.8';
-import { GRIP, trafficStep, coastY } from './city.js?v=3.8';
-import { Net } from './net.js?v=3.8';
-const VER = '3.8';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=3.9';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=3.9';
+import { World, LADDER } from './render.js?v=3.9';
+import { Snd } from './audio.js?v=3.9';
+import { CARS, carById } from './cars.js?v=3.9';
+import { GRIP, trafficStep, coastY } from './city.js?v=3.9';
+import { Net } from './net.js?v=3.9';
+const VER = '3.9';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -1003,7 +1003,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.8.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 3.9.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1019,7 +1019,7 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
     world.setLevel(world.soft ? Math.max(lv.l, LADDER.length - 1) : lv.l); perf.stop = !!lv.stop; liteCss();
     if (world.soft) {   // sem aceleração: avisa e, uma vez, recarrega já na qualidade baixa (sem antisserrilhado)
       $('gpuWarn').classList.remove('hidden');
-      if (opt.quality !== 'baixo' && !store.get('softTried', false)) { store.set('softTried', true); store.set('quality', 'baixo'); location.reload(); return; }
+      if (opt.quality !== 'minimo' && opt.quality !== 'baixo' && !store.get('softTried', false)) { store.set('softTried', true); store.set('quality', 'minimo'); location.reload(); return; }
     }
   } catch (e) { $('loading').innerHTML = '<b>Seu navegador não conseguiu iniciar o WebGL.</b><br>Tente atualizar o navegador ou ativar a aceleração de hardware.'; return; }
   const [d] = await Promise.all([loadData(), world.loadCars(CARS, p => { $('loadBar').style.width = `${Math.round(p * 100)}%`; })]);
@@ -1028,6 +1028,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v3.8');
+  console.info('PILOTAR v3.9');
   requestAnimationFrame(frame);
 })();
