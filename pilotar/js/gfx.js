@@ -136,6 +136,15 @@ export function paintMat(m) {
   return p;
 }
 
+// acabamentos da pintura (garagem): metal, rugosidade, verniz e perolado (iridescência)
+export const FINISH = { met: ['Metálica', 0.32, 0.3, 1, 0], sol: ['Sólida', 0.02, 0.36, 1, 0], per: ['Perolada', 0.12, 0.28, 1, 0.9], fos: ['Fosca', 0.05, 0.72, 0, 0] };
+export function finish(m, f) {
+  const F = FINISH[f]; if (!F) return m;
+  if (m.userData.mask && m.userData.prm) m.userData.prm.value.set(F[2], F[1]); else { m.metalness = F[1]; m.roughness = F[2]; }
+  if (m.isMeshPhysicalMaterial) { m.clearcoat = F[3]; m.iridescence = F[4]; m.iridescenceIOR = 1.35; m.iridescenceThicknessRange = [180, 520]; }
+  m.needsUpdate = true; return m;
+}
+
 // ---------------------------------------------------------------- sombra de contato
 // mancha escura e macia sob o carro (o ar embaixo do assoalho não recebe luz do céu): "assenta" o carro no chão
 let BLOB = null;

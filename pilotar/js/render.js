@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=4.4';
-import { buildCity4 } from './cidade3d.js?v=4.4';
-import { buildHighway } from './estrada3d.js?v=4.4';
-import { ExhaustFx } from './flames.js?v=4.4';
-import * as G from './gfx.js?v=4.4';
-import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.4';
-import { fleetDefs } from './frota.js?v=4.4';
+import { rng } from './tracks.js?v=4.5';
+import { buildCity4 } from './cidade3d.js?v=4.5';
+import { buildHighway } from './estrada3d.js?v=4.5';
+import { ExhaustFx } from './flames.js?v=4.5';
+import * as G from './gfx.js?v=4.5';
+import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.5';
+import { fleetDefs } from './frota.js?v=4.5';
 // pintura com verniz dos carros da frota: a mesma máscara (só a lata pinta; o verniz também só nela)
 const fleetPaint = m => { const p = maskPaint(G.paintMat(m)); p.metalness = m.metalness; p.roughness = m.roughness; p.clearcoatMap = m.roughnessMap; return p; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -181,13 +181,19 @@ export class World {
     return model;
   }
   // clona o modelo com a pintura escolhida e cada carro com sua própria luz de freio
+  // paint: cor (número ou '#hex'; null = a original) ou { c: cor, f: acabamento (met, sol, per, fos) }
   cloneCar(d, paint) {
     const model = this.templates[d.id].clone(true), brakes = [], cache = new Map();
+    const P = paint != null && typeof paint === 'object' ? paint : { c: paint };
     model.traverse(o => {
       if (!o.isMesh || !o.material) return;
       const m = o.material;
-      if (paint != null && d.look.paint.test(m.name)) {
-        if (!cache.has(m)) { const c = m.clone(); c.color.set(paint); if (m.userData.mask) maskPaint(c); else { c.metalness = 0.5; c.roughness = c.clearcoat ? 0.36 : 0.28; } cache.set(m, c); }
+      if ((P.c != null || P.f) && d.look.paint.test(m.name)) {
+        if (!cache.has(m)) {
+          const c = m.clone(); if (P.c != null) c.color.set(P.c);
+          if (m.userData.mask) maskPaint(c); else if (P.c != null) { c.metalness = 0.25; c.roughness = 0.3; }   // menos metal: a cor aparece inteira
+          G.finish(c, P.f); cache.set(m, c);
+        }
         o.material = cache.get(m);
       }
       else if (m.userData.brake) { if (!cache.has(m)) { const c = m.clone(); cache.set(m, c); brakes.push(c); } o.material = cache.get(m); }
