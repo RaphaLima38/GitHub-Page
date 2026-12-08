@@ -2,7 +2,7 @@
 // CC BY 4.0, separado em carros, com o tamanho de verdade, texturas num atlas e a pintura recolorível).
 // Cada um tem física própria (motor, câmbio, suspensão, pneus), som, tipo de farol e cores. O trânsito inteiro é
 // desenhado em poucas chamadas à placa de vídeo (um "lote" para as carrocerias, um para as rodas e um para as lentes).
-import { withCompound } from './physics.js?v=4.3';
+import { withCompound } from './physics.js?v=4.4';
 
 // ---------------------------------------------------------------- ficha de cada carro
 // tq: torque máximo (N·m) e giro; cv: potência e giro; hi: corte. Curva de 4 cilindros aspirado.
@@ -15,34 +15,34 @@ const PRATA = ['Prata', '#b8bcc0'], BRANCO = ['Branco', '#e9e9e6'], PRETO = ['Pr
   CHUMBO = ['Chumbo', '#3a3d42'], AZULC = ['Azul claro', '#5d86b3'], AMAR = ['Amarelo', '#d8b21c'], LARANJA = ['Laranja', '#c75a1a'], MARROM = ['Marrom', '#4a3424'];
 export const FROTA = [
   { id: 'compacto', L: 3.67, name: 'Compacto 1.0', tag: 'O popular de todo dia', m: 920, fw: 0.62, h: 0.53, tq: [93, 3200], cv: [70, 6000], hi: 6500, idle: 850,
-    box: { type: 'mt', r: [4.27, 2.24, 1.44, 1.03, 0.82], fd: 4.07, rev: 3.91, t: 0.45 }, drive: 'fwd', cda: 0.64, susp: [1.5, 0.42, 3.8, 2.6], hl: 'halogen', snd: 'trf_a',
-    paints: [PRATA, BRANCO, VERM, PRETO, AZULC, AMAR, CINZA], sheet: ['1.0 8V, 4 cilindros', 'manual de 5 marchas'] },
+    box: { type: 'mt', r: [4.27, 2.24, 1.44, 1.03, 0.82], fd: 4.07, rev: 3.91, t: 0.45 }, drive: 'fwd', cda: 0.64, susp: [1.5, 0.42, 3.8, 2.6], hl: 'halogen', snd: 'trf_compacto',
+    paints: [PRATA, BRANCO, VERM, PRETO, AZULC, AMAR, CINZA], sheet: ['1.0 12V, 3 cilindros', 'manual de 5 marchas'] },
   { id: 'cupe', L: 4.77, name: 'Cupê 2.0 16V', tag: 'Esportivo dos anos 90', m: 1230, fw: 0.62, h: 0.48, tq: [186, 4600], cv: [150, 6500], hi: 7000, idle: 800,
-    box: { type: 'mt', r: [3.23, 1.9, 1.36, 1.03, 0.79], fd: 4.2, rev: 3.15, t: 0.38 }, drive: 'fwd', cda: 0.6, susp: [1.8, 0.5, 2.6, 1.9], hl: 'halogen', snd: 'trf_b',
+    box: { type: 'mt', r: [3.23, 1.9, 1.36, 1.03, 0.79], fd: 4.2, rev: 3.15, t: 0.38 }, drive: 'fwd', cda: 0.6, susp: [1.8, 0.5, 2.6, 1.9], hl: 'halogen', snd: 'trf_cupe',
     paints: [AZUL, PRETO, VERM, PRATA, BRANCO, VERDE], sheet: ['2.0 16V, 4 cilindros', 'manual de 5 marchas'] },
   { id: 'hatch', L: 4.45, name: 'Hatch 1.6', tag: 'Compacto moderno', m: 1150, fw: 0.61, h: 0.53, tq: [155, 4000], cv: [110, 5750], hi: 6500, idle: 750,
-    box: { type: 'mt', r: [3.45, 1.95, 1.28, 0.97, 0.76], fd: 4.06, rev: 3.38, t: 0.4 }, drive: 'fwd', cda: 0.66, susp: [1.6, 0.45, 3.3, 2.3], hl: 'led', snd: 'trf_a',
+    box: { type: 'mt', r: [3.45, 1.95, 1.28, 0.97, 0.76], fd: 4.06, rev: 3.38, t: 0.4 }, drive: 'fwd', cda: 0.66, susp: [1.6, 0.45, 3.3, 2.3], hl: 'led', snd: 'trf_hatch',
     paints: [PRATA, BRANCO, PRETO, AMAR, VERM, CINZA, AZUL], sheet: ['1.6 16V, 4 cilindros', 'manual de 5 marchas'] },
   { id: 'minivan', L: 5.19, name: 'Minivan 2.4', tag: 'Leva a família toda', m: 1680, fw: 0.58, h: 0.64, tq: [216, 4000], cv: [150, 5500], hi: 6200, idle: 700,
-    box: { type: 'mct', r: [2.84, 1.55, 1.0, 0.7], fd: 3.6, rev: 2.33, t: 0.35, fill: 0.5 }, drive: 'fwd', cda: 0.92, susp: [1.3, 0.36, 4.6, 3.1], hl: 'halogen', snd: 'trf_c',
+    box: { type: 'mct', r: [2.84, 1.55, 1.0, 0.7], fd: 3.6, rev: 2.33, t: 0.35, fill: 0.5 }, drive: 'fwd', cda: 0.92, susp: [1.3, 0.36, 4.6, 3.1], hl: 'halogen', snd: 'trf_minivan',
     paints: [VINHO, PRATA, BRANCO, CHUMBO, AZUL, BEGE], sheet: ['2.4 16V, 4 cilindros', 'automático de 4 marchas'] },
   { id: 'jipe', L: 4.43, name: 'Jipe 4x4 2.5', tag: 'Encara qualquer rua', m: 1600, fw: 0.55, h: 0.72, tq: [220, 3800], cv: [140, 5200], hi: 6000, idle: 750,
-    box: { type: 'mt', r: [3.97, 2.14, 1.36, 1.0, 0.86], fd: 4.3, rev: 3.62, t: 0.5 }, drive: 'awd', cda: 1.12, susp: [1.25, 0.33, 5.0, 3.3], hl: 'halogen', snd: 'trf_c', mu: 0.94,
+    box: { type: 'mt', r: [3.97, 2.14, 1.36, 1.0, 0.86], fd: 4.3, rev: 3.62, t: 0.5 }, drive: 'awd', cda: 1.12, susp: [1.25, 0.33, 5.0, 3.3], hl: 'halogen', snd: 'trf_jipe', mu: 0.94,
     paints: [VERDE, PRETO, BEGE, BRANCO, MARROM, CINZA], sheet: ['2.5 16V, 4 cilindros', 'manual de 5 marchas · 4x4'] },
-  { id: 'picape', L: 5.83, name: 'Picape 3.0 cabine dupla', tag: 'Grande e pesada', m: 2080, fw: 0.57, h: 0.76, tq: [294, 3200], cv: [165, 4800], hi: 5800, idle: 650,
-    box: { type: 'mct', r: [3.52, 2.04, 1.4, 1.0, 0.71], fd: 3.73, rev: 3.16, t: 0.4, fill: 0.5 }, drive: 'rwd', cda: 1.28, susp: [1.35, 0.34, 4.4, 3.0], hl: 'halogen', snd: 'trf_d',
-    paints: [VERDE, PRATA, BRANCO, PRETO, CHUMBO, VERM], sheet: ['3.0 16V, 4 cilindros', 'automático de 5 marchas'] },
+  { id: 'picape', L: 5.83, name: 'Picape 3.2 cabine dupla', tag: 'Grande e pesada', m: 2080, fw: 0.57, h: 0.76, tq: [294, 3200], cv: [165, 4800], hi: 5800, idle: 650,
+    box: { type: 'mct', r: [3.52, 2.04, 1.4, 1.0, 0.71], fd: 3.73, rev: 3.16, t: 0.4, fill: 0.5 }, drive: 'rwd', cda: 1.28, susp: [1.35, 0.34, 4.4, 3.0], hl: 'halogen', snd: 'trf_picape',
+    paints: [VERDE, PRATA, BRANCO, PRETO, CHUMBO, VERM], sheet: ['3.2 20V, 5 cilindros', 'automático de 5 marchas'] },
   { id: 'seda', L: 4.9, name: 'Sedã 2.0', tag: 'Clássico de tração traseira', m: 1320, fw: 0.53, h: 0.52, tq: [176, 4000], cv: [120, 5400], hi: 6300, idle: 750,
-    box: { type: 'mt', r: [3.82, 2.2, 1.4, 1.0, 0.81], fd: 3.46, rev: 3.71, t: 0.45 }, drive: 'rwd', cda: 0.62, susp: [1.4, 0.4, 3.6, 2.5], hl: 'halogen', snd: 'trf_b',
+    box: { type: 'mt', r: [3.82, 2.2, 1.4, 1.0, 0.81], fd: 3.46, rev: 3.71, t: 0.45 }, drive: 'rwd', cda: 0.62, susp: [1.4, 0.4, 3.6, 2.5], hl: 'halogen', snd: 'trf_seda',
     paints: [BEGE, PRATA, PRETO, AZUL, VINHO, BRANCO, VERDE], sheet: ['2.0 8V, 4 cilindros', 'manual de 5 marchas'] },
-  { id: 'esportivo', L: 4.4, name: 'Esportivo 2.0 VTEC', tag: 'Gira até 8.800 rpm', m: 1260, fw: 0.5, h: 0.45, tq: [216, 7500], cv: [240, 8300], hi: 8800, idle: 900,
-    box: { type: 'mt', r: [3.13, 2.05, 1.48, 1.16, 0.97, 0.81], fd: 4.1, rev: 2.8, t: 0.3 }, drive: 'rwd', cda: 0.6, susp: [2.1, 0.6, 1.6, 1.2], hl: 'xenon', snd: 'trf_v', tire: 'esportivo',
-    paints: [VERM, AMAR, PRETO, BRANCO, PRATA, LARANJA], sheet: ['2.0 VTEC, 4 cilindros', 'manual de 6 marchas'] },
+  { id: 'esportivo', L: 4.4, name: 'Esportivo 1.3 rotativo', tag: 'Gira até 8.800 rpm', m: 1260, fw: 0.5, h: 0.45, tq: [216, 7500], cv: [240, 8300], hi: 8800, idle: 900,
+    box: { type: 'mt', r: [3.13, 2.05, 1.48, 1.16, 0.97, 0.81], fd: 4.1, rev: 2.8, t: 0.3 }, drive: 'rwd', cda: 0.6, susp: [2.1, 0.6, 1.6, 1.2], hl: 'xenon', snd: 'trf_esportivo', tire: 'esportivo',
+    paints: [VERM, AMAR, PRETO, BRANCO, PRATA, LARANJA], sheet: ['1.3 de 2 rotores (Wankel)', 'manual de 6 marchas'] },
   { id: 'suv', L: 5.19, name: 'SUV grande 3.5', tag: 'Luxo e tamanho', m: 2280, fw: 0.55, h: 0.74, tq: [333, 4000], cv: [230, 5800], hi: 6300, idle: 650,
-    box: { type: 'mct', r: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], fd: 3.42, rev: 3.4, t: 0.3, fill: 0.55 }, drive: 'awd', cda: 1.2, susp: [1.3, 0.35, 4.2, 2.9], hl: 'led', snd: 'trf_d',
-    paints: [PRETO, PRATA, BRANCO, CHUMBO, AZUL, VINHO], sheet: ['3.5 16V, 4 cilindros', 'automático de 6 marchas · integral'] },
+    box: { type: 'mct', r: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], fd: 3.42, rev: 3.4, t: 0.3, fill: 0.55 }, drive: 'awd', cda: 1.2, susp: [1.3, 0.35, 4.2, 2.9], hl: 'led', snd: 'trf_suv',
+    paints: [PRETO, PRATA, BRANCO, CHUMBO, AZUL, VINHO], sheet: ['3.5 V6 24V', 'automático de 6 marchas · integral'] },
   { id: 'perua', L: 4.93, name: 'Perua 1.8', tag: 'Cabe a mudança', m: 1330, fw: 0.53, h: 0.55, tq: [157, 3200], cv: [105, 5400], hi: 6200, idle: 750,
-    box: { type: 'mt', r: [3.71, 2.16, 1.37, 1.0, 0.83], fd: 3.91, rev: 3.68, t: 0.45 }, drive: 'rwd', cda: 0.7, susp: [1.4, 0.4, 3.7, 2.5], hl: 'halogen', snd: 'trf_b',
+    box: { type: 'mt', r: [3.71, 2.16, 1.37, 1.0, 0.83], fd: 3.91, rev: 3.68, t: 0.45 }, drive: 'rwd', cda: 0.7, susp: [1.4, 0.4, 3.7, 2.5], hl: 'halogen', snd: 'trf_perua',
     paints: [AZULC, BEGE, PRATA, VINHO, BRANCO, VERDE], sheet: ['1.8 8V, 4 cilindros', 'manual de 5 marchas'] },
 ];
 export const FIDX = Object.fromEntries(FROTA.map((f, i) => [f.id, i]));

@@ -411,8 +411,8 @@ class EngineProcessor extends AudioWorkletProcessor {
       const ib = r0 + r1;
       const intake = this.inLp.run(this.box[0].run(ib) * 0.9 + this.box[1].run(ib) * 0.6 + ib * 0.15) * (0.25 + 0.75 * smooth(pf.inRpm[0], pf.inRpm[1], rpm)) * (0.3 + 0.7 * load) * (fuelCut ? 0.55 : 1) * (vt ? 1 + pf.vtec.intake * vt : 1);
       // mecânico: tuchos/válvulas e bloco
-      const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2 + (this.rand() - 0.5) * 0.02) * 0.05 * (0.3 + rpm / pf.rpmRef) * (1 + vt)
-        + this.block.run(blockIn) * 0.12;
+      const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2 + (this.rand() - 0.5) * 0.02) * 0.05 * (0.3 + rpm / pf.rpmRef) * (1 + vt) * (pf.mech ? pf.mech[0] : 1)
+        + this.block.run(blockIn) * 0.12 * (pf.mech ? pf.mech[1] : 1);   // tuchos/válvulas e bloco (mech: mais barulho mecânico)
       let y = rad * 1.0 + intake * pf.inGain + mech + (pf.popPost ? 0 : popOut);
       if (pf.turbo) {
         const T = pf.turbo, sh = this.shaft;
@@ -494,21 +494,86 @@ class EngineProcessor extends AudioWorkletProcessor {
     return true;
   }
 }
-// carros comuns do trânsito: variações do Civic, sem VTEC (menos o esportivo), abafador fechado e som baixo
+// carros comuns do trânsito: um motor para cada modelo, todos aspirados, abafados e com som baixo.
+// Nenhum copia um carro de jogador: mudam o número de cilindros, o coletor, o abafador e a admissão.
 {
-  const C = PROFILES.civic, Q = { dur: 0.45, depth: 0.85, manual: true, pop: false };
-  const base = { vtec: null, afterfire: 0, popScale: 0, shift: Q, flapLoad: [0.1, 0.9], inGain: 0.45, bypMix: 0.4, turb: 0.6 };
+  const AUTO = { dur: 0.42, depth: 0.32, manual: false, pop: false }, MAN = { dur: 0.45, depth: 0.85, manual: true, pop: false };
+  const T = {   // o que é igual em todos: sem VTEC, sem turbo, sem estouros, válvula do abafador fechada em baixa
+    vtec: null, afterfire: 0, popScale: 0, shift: MAN, flapLoad: [0.1, 0.9], flapRpm: [0, 1], bypHp: 200, bypMix: 0.4,
+    primG: -0.36, primLp: [3400, 120], banks: [[0.5, -0.3, 2500], [0.5, -0.3, 2500]], bankD: 0, limRise: [11000, 3000], limH: [150, 170],
+    runner: [[0.33, 0.5, 3200], [0.35, 0.5, 3100]], box: [[700, 1.4], [1900, 2.4]], inLp: 4000, inRpm: [2500, 6500], idleBoost: 0.6,
+  };
+  const P = (o) => ({ ...T, ...o, limDrop: o.limit - 300, rpmRef: o.limit });
   Object.assign(PROFILES, {
-    // 1.0/1.6 de 4 cilindros: tubos longos, abafado, giro baixo
-    trf_a: { ...C, ...base, primary: [0.52, 0.56, 0.54, 0.58], muff: [520, 1300, 0.1], limit: 6500, limDrop: 6200, rpmRef: 6500, idle: [850, 2000], gain: 0.5, inRpm: [2500, 6500] },
-    // 2.0 16V (cupê, sedã, perua): um pouco mais aberto
-    trf_b: { ...C, ...base, primary: [0.46, 0.5, 0.48, 0.52], muff: [650, 1600, 0.11], limit: 7000, limDrop: 6700, rpmRef: 7000, idle: [800, 2200], gain: 0.55, inGain: 0.6 },
-    // 2.4/2.5 (minivan, jipe): mais grave e "ondulado" na lenta
-    trf_c: { ...C, ...base, primary: [0.6, 0.64, 0.62, 0.66], main: [2.9, 450, -0.3, 2000], muff: [430, 1050, 0.09], limit: 6200, limDrop: 5900, rpmRef: 6200, idle: [720, 1800], lumpyIdle: 0.1, gain: 0.6 },
-    // 3.0/3.5 (picape, SUV): grosso, bem abafado
-    trf_d: { ...C, ...base, primary: [0.66, 0.7, 0.68, 0.72], main: [3.2, 450, -0.32, 1700], chamber: [0.3, 450, 0.4, 1500], muff: [380, 900, 0.08], limit: 6000, limDrop: 5700, rpmRef: 6000, idle: [680, 1700], lumpyIdle: 0.08, gain: 0.62 },
-    // esportivo 2.0 VTEC: o Civic de sempre, mais contido
-    trf_v: { ...C, afterfire: 0.004, popScale: 0.3, muff: [1100, 2200, 0.13], gain: 0.62, inGain: 1.2 },
+    // Compacto 1.0 12V, 3 cilindros (uma combustão a cada 240°): o "tremido" de três cilindros, coletor
+    // curto no cabeçote, escape fino de carro pequeno; lenta que balança e um zumbido agudo de lata
+    trf_compacto: P({ cyl: 3, bank: [0, 1, 0], primary: [0.34, 0.37, 0.35], banks: [[0.42, -0.25, 2700], [0.42, -0.25, 2700]],
+      main: [2.1, 450, -0.3, 2300], chamber: [0.22, 450, 0.35, 1900], tail: [0.22, 400, -0.4, 3000], muff: [620, 1500, 0.11],
+      box: [[820, 1.4], [2200, 2.4]], inGain: 0.45, limit: 6500, idle: [850, 2000], lumpyIdle: 0.14, cov: 0.08,
+      imb: { amp: [1, 0.86, 1.1], deg: [0, 2.5, -2] }, prBase: 7, prTime: 0.00025, turb: 0.7, rad: 2.6, eq: [[290, 1.6, 0.7]], gain: 0.62 }),
+    // Hatch 1.6 16V moderno: liso e educado; o abafador segura quase tudo e sobra o zumbido da admissão
+    trf_hatch: P({ cyl: 4, bank: [0, 1, 1, 0], primary: [0.5, 0.55, 0.52, 0.57], main: [2.6, 450, -0.28, 2000],
+      chamber: [0.35, 450, 0.45, 1500], tail: [0.28, 400, -0.4, 2500], muff: [430, 950, 0.08],
+      box: [[520, 1.1], [1500, 1.8]], inLp: 3500, inGain: 1.5, limit: 6500, idle: [750, 1900], lumpyIdle: 0.03, cov: 0.03,
+      prBase: 10, prTime: 0.0003, turb: 0.4, rad: 1.6, peq: [[120, 0.7, 3, 'ls'], [2500, 0.7, -7, 'hs']], gain: 0.62 }),
+    // Cupê 2.0 16V dos anos 90 com ponteira esportiva: coletor 4-1 de tubos longos, abafador mais aberto,
+    // um pouco de "rasgado" em cima e ressonância de lata na ponteira
+    trf_cupe: P({ cyl: 4, bank: [0, 0, 0, 0], primary: [0.62, 0.64, 0.63, 0.65], banks: [[0.55, -0.2, 2900], [0.55, -0.2, 2900]],
+      main: [2.4, 450, -0.25, 2700], chamber: [0.2, 450, 0.25, 2300], tail: [0.32, 400, -0.35, 3200], muff: [900, 2600, 0.16], bypMix: 0.7,
+      box: [[650, 1.3], [1800, 2.2]], inLp: 5000, inGain: 0.6, inRpm: [3000, 7000], limit: 7000, idle: [800, 2200], lumpyIdle: 0.06,
+      imb: { amp: [1, 0.95, 1.05, 0.97], deg: [0, 1, -1, 0.5] }, prBase: 6.5, prTime: 0.00024, turb: 0.9, rad: 3.2,
+      rasp: { f: [1700, 1.1], hp: 900, att: 0.05, rel: 0.002, g: 0.8, base: 0.15, rpm: [3800, 7000] }, eq: [[1300, 1.6, 0.8]],
+      afterfire: 0.002, popScale: 0.2, gain: 0.5 }),
+    // Sedã 2.0 8V de tração traseira, clássico: coletor de ferro fundido, escape único longo, pulsos redondos,
+    // lenta grossa e irregular e barulho de tucho
+    trf_seda: P({ cyl: 4, bank: [0, 1, 1, 0], primary: [0.56, 0.6, 0.58, 0.62], primG: -0.4, primLp: [2600, 100],
+      main: [3.2, 450, -0.35, 1600], chamber: [0.4, 450, 0.45, 1200], tail: [0.3, 400, -0.4, 2000], muff: [420, 1000, 0.08],
+      box: [[480, 1.1], [1300, 1.6]], inLp: 3000, inGain: 0.5, limit: 6300, idle: [750, 1900], lumpyIdle: 0.15, cov: 0.1,
+      imb: { amp: [1, 0.84, 1.16, 0.9], deg: [0, 4, -3, 3] }, prBase: 12, prTime: 0.0004, turb: 0.6, rad: 1.5,
+      peq: [[110, 0.7, 4, 'ls']], mech: [1.8, 1.4], gain: 0.62 }),
+    // Perua 1.8 8V: zumbido de carroceria (ressonância grave da perua comprida), escape cansado meio anasalado e tucho batendo
+    trf_perua: P({ cyl: 4, bank: [0, 1, 1, 0], primary: [0.46, 0.5, 0.48, 0.52], main: [2.8, 450, -0.3, 1900],
+      chamber: [0.3, 450, 0.4, 1600], tail: [0.26, 400, -0.4, 2400], muff: [700, 1500, 0.12],
+      box: [[560, 1.2], [1600, 2]], inLp: 3500, inGain: 0.55, limit: 6200, idle: [750, 1900], lumpyIdle: 0.08, cov: 0.07,
+      imb: { amp: [1, 0.93, 1.06, 0.96], deg: [0, 1.5, -1, 1] }, prBase: 9, prTime: 0.00032, turb: 0.75, rad: 2.6,
+      eq: [[175, 3, 2.5], [720, 2.5, 1.5], [1100, 2, 0.8]], mech: [2.2, 1], gain: 0.42 }),
+    // Minivan 2.4 16V automática: quase só um ronrono; abafador grande, admissão silenciosa e trocas macias
+    trf_minivan: P({ cyl: 4, bank: [0, 1, 1, 0], primary: [0.52, 0.56, 0.54, 0.58], main: [3.4, 450, -0.3, 1500],
+      chamber: [0.5, 450, 0.5, 1000], tail: [0.22, 400, -0.4, 2000], muff: [380, 800, 0.06],
+      box: [[400, 1], [1100, 1.4]], inLp: 2500, inGain: 0.6, limit: 6200, idle: [700, 1800], lumpyIdle: 0.04, cov: 0.04,
+      prBase: 11, prTime: 0.00034, turb: 0.35, rad: 1.2, peq: [[2000, 0.7, -9, 'hs']], shift: AUTO, gain: 0.8 }),
+    // Jipe 2.5 16V 4x4: quatro cilindros grandes e brutos, cada um queimando de um jeito; escape curto saindo
+    // na lateral, admissão alta (snorkel) e muito barulho mecânico
+    trf_jipe: P({ cyl: 4, bank: [0, 1, 1, 0], primary: [0.7, 0.74, 0.72, 0.76], banks: [[0.6, -0.3, 2000], [0.64, -0.3, 1900]], bankD: 0.0003,
+      main: [1.9, 450, -0.3, 1800], chamber: [0.25, 450, 0.3, 1600], tail: [0.15, 400, -0.3, 2500], muff: [500, 1300, 0.11],
+      box: [[300, 1.2], [900, 1.6]], inLp: 2200, inGain: 0.9, limit: 6000, idle: [750, 1800], lumpyIdle: 0.13, cov: 0.12,
+      imb: { amp: [1, 0.84, 1.15, 0.9], deg: [0, 3, -2.5, 2] }, prBase: 9, prTime: 0.00035, turb: 0.85, rad: 2.2,
+      mech: [2.4, 2], gain: 0.6 }),
+    // Picape 3.2 20V, 5 cilindros (uma combustão a cada 144°): o "gorgolejo" de cinco cilindros, grave e
+    // irregular, escape longo até a traseira da caçamba; automática
+    trf_picape: P({ cyl: 5, bank: [0, 1, 0, 1, 0], primary: [0.55, 0.6, 0.57, 0.62, 0.58], primLp: [3000, 100],
+      banks: [[0.6, -0.3, 2200], [0.62, -0.3, 2100]], bankD: 0.0002, main: [3.0, 450, -0.32, 1700], chamber: [0.35, 450, 0.4, 1400],
+      tail: [0.3, 400, -0.4, 2200], muff: [420, 1000, 0.09], box: [[420, 1.1], [1200, 1.6]], inLp: 2800, inGain: 0.6,
+      limit: 5800, idle: [650, 1700], lumpyIdle: 0.1, cov: 0.08, imb: { amp: [1, 0.9, 1.1, 0.94, 1.06], deg: [0, 2, -1.5, 1, -2] },
+      prBase: 9, prTime: 0.0003, turb: 0.6, rad: 1.8, peq: [[130, 0.7, 3, 'ls']], shift: AUTO, gain: 0.56 }),
+    // SUV 3.5 V6 24V: seis cilindros lisos e encorpados, muito bem abafados; em giro alto aparece o
+    // ronco da admissão do V6
+    trf_suv: P({ cyl: 6, bank: [0, 1, 0, 1, 0, 1], primary: [0.45, 0.47, 0.46, 0.48, 0.45, 0.47], primLp: [3000, 60],
+      banks: [[0.7, -0.25, 2400], [0.7, -0.25, 2400]], main: [3.6, 450, -0.3, 1500], chamber: [0.5, 450, 0.5, 1100],
+      tail: [0.2, 400, -0.4, 2200], muff: [400, 900, 0.07], box: [[450, 1.1], [1200, 1.5]], inLp: 3000, inGain: 0.8, inRpm: [3500, 6300],
+      limit: 6300, idle: [650, 1800], lumpyIdle: 0.03, cov: 0.04, prBase: 10, prTime: 0.0003, turb: 0.4, rad: 1.4,
+      peq: [[100, 0.7, 3, 'ls'], [2500, 0.7, -5, 'hs']], shift: AUTO, gain: 0.7 }),
+    // Esportivo 1.3 de dois rotores (motor rotativo, Wankel): sem válvulas nem tuchos; as janelas de escape
+    // abrem de uma vez, então cada pulso sai seco e áspero (o "brap"), duas combustões por volta; lenta
+    // engasgada e irregular, admissão forte e alguns estalos ao tirar o pé
+    trf_esportivo: P({ cyl: 4, bank: [0, 1, 0, 1], primary: [0.3, 0.3, 0.31, 0.31], primG: -0.3, primLp: [3800, 60],
+      banks: [[0.5, -0.2, 3500], [0.5, -0.2, 3500]], main: [2.4, 450, -0.25, 3000], chamber: [0.2, 450, 0.2, 2600],
+      tail: [0.3, 420, -0.3, 3600], muff: [1100, 2800, 0.18], bypMix: 0.75, runner: [[0.2, 0.5, 4000], [0.21, 0.5, 3900]],
+      box: [[800, 1.4], [2000, 2.2]], inLp: 6000, inGain: 1.0, inRpm: [3500, 8800], limit: 8800, idle: [900, 2400],
+      lumpyIdle: 0.3, cov: 0.12, idleBoost: 1.2, imb: { amp: [1, 0.92, 1, 0.92], deg: [0, 1, 0, 1] },
+      prBase: 3, prTime: 0.00012, turb: 1.2, rad: 3.4, mech: [0.1, 0.4],
+      rasp: { f: [2200, 0.9], hp: 1200, att: 0.08, rel: 0.003, g: 0.7, base: 0.3, rpm: [2500, 8000] },
+      shift: { dur: 0.22, depth: 0.9, manual: true, pop: false }, afterfire: 0.012, popScale: 0.3, gain: 0.5 }),
   });
 }
 registerProcessor('boxer-six', EngineProcessor);
