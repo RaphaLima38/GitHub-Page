@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.5', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.6', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
     const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
@@ -201,7 +201,11 @@ export const Snd = {
     if (!list || !N) { if (this.tch) for (const ch of this.tch) { if (ch.node) { ch.node.disconnect(); ch.node.port.postMessage({ stop: 1 }); ch.node = null; ch.prof = null; } ch.car = null; ch.g.gain.value = 0; } return; }
     if (!this.tch) this.tch = [0, 1, 2].map(() => {
       const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(), lp = this.filter('lowpass', 4000, 0.5), g = ctx.createGain();
-      g.gain.value = 0; pan.connect(lp); lp.connect(g); g.connect(this.bus); return { pan, lp, g, node: null, prof: null, car: null, swapT: 0, gear: 1 };
+      g.gain.value = 0; pan.connect(lp); lp.connect(g); g.connect(this.bus);
+      // rodagem dos pneus no asfalto (no trânsito da cidade, acima de ~40 km/h, é o que mais se ouve)
+      const ns = ctx.createBufferSource(), tb = this.filter('bandpass', 800, 0.7), tg = ctx.createGain(); ns.buffer = this.noise; ns.loop = true; tg.gain.value = 0;
+      ns.connect(tb); tb.connect(tg); tg.connect(pan); ns.start(0, Math.random() * 1.5);
+      return { pan, lp, g, tb, tg, node: null, prof: null, car: null, swapT: 0, gear: 1 };
     });
     const near = []; for (const a of list) { const d = Math.hypot(a.x - view.x, a.y - view.y); if (d < 70) near.push([d, a]); }
     near.sort((p, q) => p[0] - q[0]); const pick = near.slice(0, N).map(p => p[1]);
@@ -209,20 +213,26 @@ export const Snd = {
     for (const a of pick) if (!this.tch.some(ch => ch.car === a)) { const ch = this.tch.find(q => !q.car); if (ch) ch.car = a; }
     for (const ch of this.tch) {
       const a = ch.car;
-      if (!a || !a.c) { ch.g.gain.setTargetAtTime(0, t, 0.15); continue; }
+      if (!a || !a.c) { ch.g.gain.setTargetAtTime(0, t, 0.15); ch.tg.gain.setTargetAtTime(0, t, 0.15); continue; }
       if (ch.prof !== a.snd && this.t > ch.swapT) {   // outro modelo: outro motor (no máx. uma troca a cada 0,3 s)
         if (ch.node) { ch.node.disconnect(); ch.node.port.postMessage({ stop: 1 }); }
         ch.node = new AudioWorkletNode(ctx, 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 40 + (a.id % 50), profile: a.snd } });
         ch.node.connect(ch.pan); ch.prof = a.snd; ch.swapT = this.t + 0.3;
       }
       if (!ch.node || ch.prof !== a.snd) { ch.g.gain.setTargetAtTime(0, t, 0.1); continue; }
-      const c = a.c, dx = a.x - view.x, dy = a.y - view.y, d = Math.hypot(dx, dy);
+      const c = a.c, dx = a.x - view.x, dy = a.y - view.y, d = Math.max(0.5, Math.hypot(dx, dy)), v = Math.hypot(c.vx || 0, c.vy || 0);
+      // Doppler: quem vem chegando soa mais agudo, quem vai embora mais grave
+      const vr = ((c.vx || 0) - (view.vx || 0)) * dx / d + ((c.vy || 0) - (view.vy || 0)) * dy / d, dop = d > 2 ? clamp(343 / (343 + vr), 0.85, 1.18) : 1;
+      // o escape fica atrás: por trás o som é mais aberto e um pouco mais alto; pela frente, mais abafado (a carroceria tampa)
+      const fr = -(dx * Math.cos(c.h) + dy * Math.sin(c.h)) / d;   // 1 = você está na frente do carro, -1 = atrás
       const att = clamp((70 - d) / 30, 0, 1) / (1 + Math.max(0, d - 8) / 12);
-      ch.g.gain.setTargetAtTime(0.42 * att * E, t, 0.1);
-      ch.lp.frequency.setTargetAtTime(clamp(9000 * Math.exp(-d / 30), 600, 9000), t, 0.1);
+      ch.g.gain.setTargetAtTime(0.42 * att * E * (1 - 0.18 * fr), t, 0.1);
+      ch.lp.frequency.setTargetAtTime(clamp(9000 * Math.exp(-d / 30) * (1 - 0.3 * Math.max(0, fr)), 500, 9000), t, 0.1);
       if (ch.pan.pan) ch.pan.pan.setTargetAtTime(clamp(dx / ((view.halfW || 30) * 1.15), -0.9, 0.9), t, 0.08);
-      ch.node.parameters.get('rpm').setTargetAtTime(c.rpm, t, 0.02);
-      ch.node.parameters.get('load').setTargetAtTime(clamp(c.thr, 0, 1), t, 0.04);
+      ch.node.parameters.get('rpm').setTargetAtTime(c.rpm * dop, t, 0.05);
+      ch.node.parameters.get('load').setTargetAtTime(clamp(c.thr, 0, 1), t, 0.18);   // motorista segura o pé (sem tremer o som)
+      ch.tg.gain.setTargetAtTime(v > 1.5 ? Math.min(0.5, 0.25 * Math.pow(v / 14, 1.5)) : 0, t, 0.15);
+      ch.tb.frequency.setTargetAtTime((550 + v * 22) * dop, t, 0.2);
       if (c.gear > ch.gear && c.gear > 1 && c.thr > 0.3) ch.node.port.postMessage({ shift: 1 });
       ch.gear = c.gear;
     }

@@ -50,7 +50,8 @@ class Delay {
 
 // tubo = guia de onda: a onda vai, reflete na ponta (com perda de agudos) e volta
 class Pipe {
-  constructor(meters, c, gain, lpHz, fs) { this.D = Math.max(2, 2 * meters / c * fs); this.d = new Delay(Math.ceil(this.D) + 4); this.g = gain; this.a = Math.exp(-TAU * lpHz / fs); this.z = 0; }
+  constructor(meters, c, gain, lpHz, fs) { this.D = this.D0 = Math.max(2, 2 * meters / c * fs); this.d = new Delay(Math.ceil(this.D) + 4); this.g = gain; this.a = Math.exp(-TAU * lpHz / fs); this.z = 0; }
+  heat(k) { this.D = this.D0 / k; }   // gás mais quente: o som anda mais rápido no tubo e as ressonâncias sobem
   run(x) { const r = this.d.tap(this.D); this.z = r + (this.z - r) * this.a; const y = x + this.g * this.z; this.d.push(y); return y; }
 }
 
@@ -194,7 +195,8 @@ class EngineProcessor extends AudioWorkletProcessor {
     if (pf.knock) { const K = pf.knock; this.knF = K.f.map(f => new Biquad().set('bp', f[0], f[1], fs)); this.knE = 0; this.knK = Math.exp(-1 / (K.dec * fs)); }   // batida do diesel
     if (pf.rasp) { this.raspF = new Biquad().set('bp', pf.rasp.f[0], pf.rasp.f[1], fs); this.raspH = new Biquad().set('hp', pf.rasp.hp, 0.7, fs); this.raspE = 0; }
     this.valve = new Biquad().set('bp', pf.valveF || 4600, 2, fs); this.block = new Biquad().set('bp', pf.blockF || 1150, 4, fs);   // tucho e bloco (timbre de cada motor)
-    this.whPh = 0;
+    this.whPh = 0; this.gas = 0; this.gasN = 0;
+    this.hot = pf.gasT ? [...this.primary, ...this.bank, this.main, this.chamber, this.tail].filter(Boolean) : null;
     this.outLp = new Biquad().set('lp', pf.outLp || 7500, 0.7, fs);
     this.popBody = pf.popBody && new Biquad().set('bp', pf.popBody[0], pf.popBody[1], fs);
     if (pf.lim) {
@@ -334,6 +336,11 @@ class EngineProcessor extends AudioWorkletProcessor {
           }
         }
         boost = this.boost;
+      }
+      if (this.hot && --this.gasN <= 0) {   // temperatura do gás no escape: sobe com carga e giro (em ~1 s), desce devagar
+        this.gasN = 32; const g = Math.min(1, 0.45 * load + 0.55 * rpm / pf.rpmRef);
+        this.gas += (g - this.gas) * (g > this.gas ? 0.03 : 0.008); const k = Math.sqrt(1 + pf.gasT * this.gas);
+        for (const p of this.hot) p.heat(k);
       }
       this.crank = (this.crank + rpm / 120 / fs * 720) % 720;     // graus no ciclo de 720°
       const degPerSec = rpm * 6;
@@ -513,7 +520,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     vtec: null, afterfire: 0, popScale: 0, shift: MAN, flapLoad: [0.1, 0.9], flapRpm: [0, 1], bypHp: 200, bypMix: 0.4,
     primG: -0.36, primLp: [3400, 120], banks: [[0.5, -0.3, 2500], [0.5, -0.3, 2500]], bankD: 0, limRise: [11000, 3000], limH: [150, 170],
     runner: [[0.33, 0.5, 3200], [0.35, 0.5, 3100]], box: [[700, 1.4], [1900, 2.4]], inLp: 4000, inRpm: [2500, 6500], idleBoost: 0.6,
-    mech: [0.4, 0.4],
+    mech: [0.4, 0.4], gasT: 0.6,   // gás do escape esquenta com carga e giro: as ressonâncias sobem (até ~14%)
   };
   const P = (o) => ({ ...T, ...o, limDrop: o.limit - 300, rpmRef: o.limit });
   Object.assign(PROFILES, {
