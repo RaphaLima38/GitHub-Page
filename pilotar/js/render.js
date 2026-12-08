@@ -79,8 +79,8 @@ function noiseFill(x, w, h, base, amp, seed = 1) {
 // (s = escala da resolução; soft = sombra suave; shadows/bloom = liga/desliga; smoke = nível da fumaça)
 export const LADDER = [
   { s: 1, txt: 'qualidade cheia' },
-  { s: 1, soft: false, txt: 'sombras simples' },
-  { s: 0.85, soft: false, smoke: 'medio', txt: 'resolução 85%, sombras simples' },
+  { s: 0.85, aa: 4, txt: 'resolução 85%' },
+  { s: 0.85, aa: 4, soft: false, smoke: 'medio', txt: 'resolução 85%, sombras simples' },
   { s: 0.75, soft: false, bloom: false, smoke: 'medio', txt: 'resolução 75%, sombras simples, sem brilho' },
   { s: 0.75, shadows: false, bloom: false, smoke: 'baixo', txt: 'resolução 75%, sem sombras' },
   { s: 0.62, shadows: false, bloom: false, smoke: 'baixo', txt: 'resolução 62%, sem sombras' },
@@ -123,14 +123,16 @@ export class World {
       if (this.sun) { this.sun.castShadow = sh; this.sun.shadow.mapSize.set(this.shadowSize(), this.shadowSize()); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
     }
     this.noBloom = L.bloom === false;
+    if (this.post) this.post.setSamples(Math.min(this.Q.post.samples, L.aa || 8));   // (Ultra: 8× → 4× já no primeiro alívio)
     this.resize();
   }
   shadowSize() { return LADDER[this.lvl].soft !== false ? this.Q.shadow : Math.min(1024, this.Q.shadow); }
-  // sombras dos postes e do farol: só com a sombra cheia (o primeiro degrau do alívio automático já as desliga)
+  // sombras dos postes: ficam enquanto houver sombra (só são refeitas quando passa carro perto); as do farol (refeitas
+  // todo quadro) saem junto com a sombra suave
   extraShadows() {
-    const on = this.renderer.shadowMap.enabled && LADDER[this.lvl].soft !== false;
+    const on = this.renderer.shadowMap.enabled, hl = on && LADDER[this.lvl].soft !== false;
     if (this.lampSys) this.lampSys.setShadows(on);
-    for (const v of this.cars || []) for (const L of v.heads || []) if (L.userData.sh) { L.castShadow = on; L.map = on ? G.beamTex() : null; }
+    for (const v of this.cars || []) for (const L of v.heads || []) if (L.userData.sh) { L.castShadow = hl; L.map = hl ? G.beamTex() : null; }
   }
   // carrega os modelos de todos os carros (progresso somado)
   async loadCars(defs, onProgress) {
@@ -152,7 +154,7 @@ export class World {
       if (L.paint.test(n) && this.Q.paint) o.material = swap(m, c => c, G.paintMat(m));
       else if (L.glass(n)) o.material = swap(m, c => { c.color.set(0x14171b); c.transparent = true; c.opacity = L.glassOpacity || 0.88; c.roughness = 0.12; c.metalness = 0.1; if (c.transmission) c.transmission = 0; });
       else if (L.brake.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xff1a0a); c.emissiveIntensity = 1.5; if (L.brakeSoft && c.map) c.emissiveMap = c.map; if (c.transmission) { c.transmission = 0; c.color.set(0x4a0303); c.opacity = 0.92; } c.userData.brake = true; });
-      else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xffffff); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
+      else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color((L.hl && L.hl.col) || G.HEADLIGHTS[(L.hl && L.hl.type) || 'led'].col); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
       else if (L.dark && L.dark.test(n)) o.material = swap(m, c => { c.color.set(L.darkColor || 0x141414); c.metalness = 0.55; c.roughness = 0.42; if (c.map) c.map = null; });   // peças pintadas de preto (ex.: ponteiras)
       else if (L.covers && L.covers.test(n)) o.material = swap(m, c => { c.transmission = 0; c.transparent = true; c.opacity = 0.3; c.metalness = 0.2; c.roughness = 0.08; c.depthWrite = false; });   // lentes dos faróis
     });

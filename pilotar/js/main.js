@@ -666,6 +666,7 @@ function perfTick(raw) {
   }
   perf.last = perf.fps;
   world.setLevel(world.lvl + (perf.fps < 24 ? 2 : 1)); store.set(lvlKey(), { l: world.lvl, stop: false }); liteCss(); perf.warm = 1.5;
+  if (state.phase === 'race' || state.phase === 'free') msg('QUALIDADE ALIVIADA · ' + LADDER[world.lvl].txt.toUpperCase(), 1.6);
 }
 function perfText() {
   return `Placa de vídeo: ${world.gpu || 'desconhecida'}${world.soft ? ' (sem aceleração)' : ''} · ${perf.fps ? Math.round(perf.fps) + ' fps · ' : ''}ajuste automático: ${LADDER[world.lvl].txt}. Tecla F mostra o fps na pista.`;

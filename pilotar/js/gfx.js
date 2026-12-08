@@ -42,8 +42,8 @@ export function asphaltFill(x, w, h, base, seed = 1, k = 1) {
   const mid = vnoise(Math.max(w, h), 6, seed * 13 + 1, 4), M = Math.max(w, h);
   for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
     const i = (y * w + xx) * 4, m = (mid[(y % M) * M + (xx % M)] - 0.5) * 14 * k;
-    let n = (r() - 0.5) * 18 * k + m; const q = r();
-    if (q < 0.035 * k) n += 26 + r() * 30; else if (q < 0.09) n -= 14 + r() * 12;   // pedrinhas claras e vãos escuros
+    let n = (r() + r() - 1) * 9 * k + m; const q = r();
+    if (q < 0.012 * k) n += 8 + r() * 8; else if (q < 0.07) n -= 10 + r() * 10;   // brita fina: poucos grãos um pouco mais claros, vãos escuros
     D[i] = base[0] + n; D[i + 1] = base[1] + n * 0.98; D[i + 2] = base[2] + n * 0.96; D[i + 3] = 255;
   }
   x.putImageData(img, 0, 0);
@@ -489,6 +489,7 @@ export class Post {
     this.rt.setSize(w, h);
     for (let i = 0; i < this.down.length; i++) { w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); this.down[i].setSize(w, h); this.up[i].setSize(w, h); }
   }
+  setSamples(n) { n = Math.min(n, this.r.capabilities.maxSamples || 4); if (this.rt.samples !== n) { this.rt.samples = n; this.rt.dispose(); } }
   setGrade(key, bloom, thr) {
     const G = GRADES[key] || GRADES.dia, U = this.mFinal.uniforms;
     U.uSat.value = G.sat; U.uCon.value = G.con; U.uVig.value = G.vig; U.uGain.value.set(...G.gain); U.uLift.value.set(...G.lift);
