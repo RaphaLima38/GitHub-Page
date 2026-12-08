@@ -2,8 +2,10 @@
 // o cenário é gerado em blocos de 100 m a partir do número do bloco, então nunca se repete e volta igual se você der ré.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lowCar, lowCarLights } from './carro3d.js?v=4.2';
-import { HW } from './estrada.js?v=4.2';
+import { lowCar, lowCarLights } from './carro3d.js?v=4.3';
+import { HW } from './estrada.js?v=4.3';
+import { blobTex } from './gfx.js?v=4.3';
+import { FleetView } from './frota3d.js?v=4.3';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const SNAP = 48, LEN = 2400, CH = 100, NCH = 9;   // passo da pista; comprimento visível; tamanho do bloco; blocos para cada lado
@@ -115,8 +117,9 @@ export function buildHighway(W, T, { canvasTex, noiseFill, asphaltFill, bumpFrom
   }
 
   // ---- trânsito
-  const cars = fx.cars = T.lanes.flatMap(L => L.cars);
-  if (cars.length) {
+  const cars = fx.cars = T.hcars || T.lanes.flatMap(L => L.cars);
+  if (cars.length && W.fleet) fx.fleet = new FleetView(S, W.fleet, { max: W.Q.r >= 3 ? 48 : 32, shadows: true, paint: !!W.Q.paint, blob: blobTex(), night });
+  else if (cars.length) {
     const tm = fx.traffic = new THREE.InstancedMesh(lowCar(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35 }), cars.length);
     fx.cols = cars.map(a => new THREE.Color(a.col)); tm.castShadow = true; tm.frustumCulled = false; S.add(tm); tm.setColorAt(0, col.set(0xffffff));
     if (night) { fx.lights = new THREE.InstancedMesh(lowCarLights(), new THREE.MeshBasicMaterial({ vertexColors: true }), cars.length); fx.lights.frustumCulled = false; S.add(fx.lights); }
@@ -127,7 +130,8 @@ export function buildHighway(W, T, { canvasTex, noiseFill, asphaltFill, bumpFrom
     grp.position.x = b;
     if (this.ground) this.ground.position.x = Math.round(cx / 240) * 240;
     const ci = Math.round(cx / CH); if (ci !== this.ck) { this.ck = ci; rebuild(ci); }
-    if (this.traffic) {
+    if (this.fleet) this.fleet.update(cars, cx, W.camera.position.z, 230, dt, b);
+    else if (this.traffic) {
       const tm = this.traffic; tm.position.x = b; if (this.lights) this.lights.position.x = b;
       let n = 0;   // só os perto da câmera
       cars.forEach((a, i) => { if (Math.abs(a.x - cx) > 220) return; m4.compose(P.set(a.x - b, 0, a.y), q.setFromAxisAngle(up, -a.h), Sc.set(1, 1, 1)); tm.setMatrixAt(n, m4); tm.setColorAt(n, this.cols[i]); if (this.lights) this.lights.setMatrixAt(n, m4); n++; });

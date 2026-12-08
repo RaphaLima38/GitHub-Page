@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.2', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.3', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
     const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
@@ -192,6 +192,55 @@ export const Snd = {
       ch.windG.gain.setTargetAtTime(Math.pow(clamp(spd / 70, 0, 1), 2) * 0.12 * F, t, 0.15);
       ch.gravG.gain.setTargetAtTime(c.offroad && spd > 2 ? clamp(spd / 20, 0, 1) * 0.25 * (0.6 + Math.random() * 0.8) * F : 0, t, 0.03);
     });
+    this.traffic(view && view.traffic, view);
+  },
+  // motores dos carros comuns de verdade: os mais perto da câmera, cada um com o som do seu modelo (baixo e abafado)
+  traffic(list, view) {
+    if (!this.worklet) return;
+    const ctx = this.ctx, t = ctx.currentTime, E = this.vol.engine, N = view && view.tN != null ? view.tN : 3;
+    if (!list || !N) { if (this.tch) for (const ch of this.tch) { if (ch.node) { ch.node.disconnect(); ch.node.port.postMessage({ stop: 1 }); ch.node = null; ch.prof = null; } ch.car = null; ch.g.gain.value = 0; } return; }
+    if (!this.tch) this.tch = [0, 1, 2].map(() => {
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(), lp = this.filter('lowpass', 4000, 0.5), g = ctx.createGain();
+      g.gain.value = 0; pan.connect(lp); lp.connect(g); g.connect(this.bus); return { pan, lp, g, node: null, prof: null, car: null, swapT: 0, gear: 1 };
+    });
+    const near = []; for (const a of list) { const d = Math.hypot(a.x - view.x, a.y - view.y); if (d < 70) near.push([d, a]); }
+    near.sort((p, q) => p[0] - q[0]); const pick = near.slice(0, N).map(p => p[1]);
+    for (const ch of this.tch) if (ch.car && !pick.includes(ch.car)) ch.car = null;
+    for (const a of pick) if (!this.tch.some(ch => ch.car === a)) { const ch = this.tch.find(q => !q.car); if (ch) ch.car = a; }
+    for (const ch of this.tch) {
+      const a = ch.car;
+      if (!a || !a.c) { ch.g.gain.setTargetAtTime(0, t, 0.15); continue; }
+      if (ch.prof !== a.snd && this.t > ch.swapT) {   // outro modelo: outro motor (no máx. uma troca a cada 0,3 s)
+        if (ch.node) { ch.node.disconnect(); ch.node.port.postMessage({ stop: 1 }); }
+        ch.node = new AudioWorkletNode(ctx, 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 40 + (a.id % 50), profile: a.snd } });
+        ch.node.connect(ch.pan); ch.prof = a.snd; ch.swapT = this.t + 0.3;
+      }
+      if (!ch.node || ch.prof !== a.snd) { ch.g.gain.setTargetAtTime(0, t, 0.1); continue; }
+      const c = a.c, dx = a.x - view.x, dy = a.y - view.y, d = Math.hypot(dx, dy);
+      const att = clamp((70 - d) / 30, 0, 1) / (1 + Math.max(0, d - 8) / 12);
+      ch.g.gain.setTargetAtTime(0.42 * att * E, t, 0.1);
+      ch.lp.frequency.setTargetAtTime(clamp(9000 * Math.exp(-d / 30), 600, 9000), t, 0.1);
+      if (ch.pan.pan) ch.pan.pan.setTargetAtTime(clamp(dx / ((view.halfW || 30) * 1.15), -0.9, 0.9), t, 0.08);
+      ch.node.parameters.get('rpm').setTargetAtTime(c.rpm, t, 0.02);
+      ch.node.parameters.get('load').setTargetAtTime(clamp(c.thr, 0, 1), t, 0.04);
+      if (c.gear > ch.gear && c.gear > 1 && c.thr > 0.3) ch.node.port.postMessage({ shift: 1 });
+      ch.gear = c.gear;
+    }
+  },
+  // buzina de um carro comum: duas notas (terça), timbre de corneta; curta = dois toques
+  horn(h, x, y, halfW) {
+    if (!this.ready) return;
+    const d = Math.hypot(h.x - x, h.y - y); if (d > 170) return;
+    const ctx = this.ctx, t = ctx.currentTime, v = this.vol.fx * clamp((170 - d) / 60, 0, 1) / (1 + Math.max(0, d - 10) / 20);
+    if (v < 0.01) return;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(); if (pan.pan) pan.pan.value = clamp((h.x - x) / ((halfW || 30) * 1.15), -0.9, 0.9);
+    const bp = this.filter('bandpass', 1500, 1.1), lp = this.filter('lowpass', clamp(8000 * Math.exp(-d / 60), 900, 8000), 0.7), g = ctx.createGain();
+    g.gain.value = 0; pan.connect(bp); bp.connect(lp); lp.connect(g); g.connect(this.bus);
+    const f0 = [415, 392, 440, 349, 311, 330, 370, 466, 330, 392][(h.m || 0) % 10], taps = h.d < 0.45 ? [[0, 0.14], [0.24, 0.16]] : [[0, h.d]];
+    const os = [f0, f0 * 1.26].map(f => { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f * (0.99 + Math.random() * 0.02); o.connect(pan); o.start(t); return o; });
+    let end = 0;
+    for (const [a, b] of taps) { g.gain.setTargetAtTime(0.11 * v, t + a, 0.008); g.gain.setTargetAtTime(0, t + a + b, 0.02); end = a + b; }
+    os.forEach(o => o.stop(t + end + 0.2));
   },
   chirp(ch, surf) {
     const ctx = this.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = this.filter('bandpass', 1400 * surf, 6);

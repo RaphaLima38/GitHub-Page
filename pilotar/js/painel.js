@@ -77,6 +77,25 @@ const tireCol = t => t < 60 ? '#4aa8ff' : t < 85 ? '#3ddc6b' : t < 108 ? '#9be35
 // ------------------------------------------------ os painéis
 // valores de cada quadro (já suavizados): s.rpm, s.kmh, s.psi, s.f (fração do giro até o corte), c = carro
 const STYLES = {
+  // carro comum (frota do trânsito, modo admin): dois mostradores analógicos de fundo preto, marcha e hodômetro no LCD
+  comum: {
+    T: { min: 0, max: 8, a0: PI * 0.75, a1: PI * 2.25, major: 1, minor: 0.5, lab: 1, red: [6.5, 8], numR: 0.68, ns: 0.2, nw: 500 },
+    V: { min: 0, max: 220, a0: PI * 0.75, a1: PI * 2.25, major: 20, minor: 10, lab: 40, numR: 0.66, ns: 0.17, nw: 500 },
+    bg(g) {
+      housing(g);
+      bezel(g, 150, 88, 70, 3, 'dark'); dial(g, 150, 88, 70, this.T);
+      bezel(g, 370, 88, 70, 3, 'dark'); dial(g, 370, 88, 70, this.V);
+      txt(g, 'x1000 rpm', 150, 122, 8, '#9a9a9a', { w: 500 }); txt(g, 'km/h', 370, 122, 8, '#9a9a9a', { w: 500 });
+      screen(g, 236, 66, 48, 44, 5, '#0b0f0c');
+    },
+    fg(g, s, c) {
+      txt(g, gearTxt(c), 260, 82, 20, gc(c, '#9ff0b0'), { w: 700, f: 'JetBrains Mono' });
+      txt(g, `${String(Math.round(s.odo || 0)).padStart(6, '0')}`, 260, 101, 8, '#7fcf92', { f: 'JetBrains Mono' });
+      needle(g, 150, 88, 70, ang(this.T, s.rpm / 1000), { c: '#ff5a1f', len: 0.86 });
+      needle(g, 370, 88, 70, ang(this.V, s.kmh), { c: '#ff5a1f', len: 0.86 });
+      if (c.input && c.input.hb) { g.beginPath(); g.arc(260, 132, 7, 0, PI * 2); g.strokeStyle = '#ff3b2f'; g.lineWidth = 2; g.stroke(); txt(g, '!', 260, 132.5, 9, '#ff3b2f', { w: 800 }); }
+    },
+  },
   // Porsche 911 GT3 RS (992): conta-giros analógico no centro até 10 mil (faixa vermelha em 9), marcha e velocidade
   // digitais dentro dele, luzes de troca à esquerda e à direita e duas telas de 7" (tela de pista: pneus e forças G)
   gt3rs: {
@@ -208,7 +227,15 @@ const PSI = 14.504;
 export class Painel {
   constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.bg = document.createElement('canvas'); this.id = null; this.px = 0; this.s = { rpm: 0, kmh: 0, psi: 0, f: 0, fuel: 0.82, cool: 45 }; this.t = 0; this.sweep = 0; }
   // carro novo: escolhe o painel e faz a varredura dos ponteiros (como ao dar a partida)
-  set(def) { const id = STYLES[def.id] ? def.id : 'gt3rs'; if (id !== this.id) { this.id = id; this.st = STYLES[id]; this.px = 0; } this.sweep = 1.3; this.s.fuel = 0.82; this.s.cool = 48; }
+  set(def) {
+    const id = STYLES[def.id] ? def.id : def.fleet ? 'comum:' + def.id : 'gt3rs';
+    if (id !== this.id) {
+      this.id = id; this.px = 0;
+      if (def.fleet) { const hi = Math.ceil((def.spec.rpmHi + 600) / 1000); this.st = { ...STYLES.comum, T: { ...STYLES.comum.T, max: hi, red: [Math.round(def.spec.rpmHi / 500) / 2, hi] } }; }   // conta-giros do motor de cada um
+      else this.st = STYLES[id];
+    }
+    this.sweep = 1.3; this.s.fuel = 0.82; this.s.cool = 48; this.s.odo = this.s.odo || 30000 + Math.random() * 90000;
+  }
   draw(c, dt = 1 / 60) {
     const cv = this.cv, dpr = Math.min(2, window.devicePixelRatio || 1), wpx = Math.round(cv.clientWidth * dpr), hpx = Math.round(wpx * H / W);
     if (!wpx) return;
@@ -219,13 +246,13 @@ export class Painel {
     this.t += dt; const s = this.s, S = c.s, k = Math.min(1, dt * 16);
     // ponteiros com um pouco de inércia; varredura na partida
     let rpm = c.rpm, kmh = c.speed * 3.6;
-    if (this.sweep > 0) { this.sweep -= dt; const p = Math.sin(clamp(1 - this.sweep / 1.3, 0, 1) * PI); rpm = Math.max(rpm, p * (STYLES[this.id].T ? STYLES[this.id].T.max * 1000 : 8000)); kmh = Math.max(kmh, p * (STYLES[this.id].V ? STYLES[this.id].V.max : 300)); }
+    if (this.sweep > 0) { this.sweep -= dt; const p = Math.sin(clamp(1 - this.sweep / 1.3, 0, 1) * PI); rpm = Math.max(rpm, p * (this.st.T ? this.st.T.max * 1000 : 8000)); kmh = Math.max(kmh, p * (this.st.V ? this.st.V.max : 300)); }
     s.rpm += (rpm - s.rpm) * k; s.kmh += (kmh - s.kmh) * Math.min(1, dt * 10);
     // turbo: pressão real; compressor (Demon): pressão de deslocamento positivo (sobe com o giro e o acelerador)
     const psi = S.turbo ? (c.boost || 0) * PSI : this.id === 'demon' ? 21.3 * Math.pow(clamp(c.thr || 0, 0, 1), 0.8) * sm(900, 4500, c.rpm) : 0;
     s.psi += (psi - s.psi) * Math.min(1, dt * 8);
     s.f = clamp(c.rpm / S.rpmHi, 0, 1);
-    s.cool += (92 - s.cool) * dt * 0.02 * (1 + (c.thr || 0)); s.fuel = Math.max(0.05, s.fuel - dt * (0.00002 + 0.00012 * (c.thr || 0)));
+    s.odo = (s.odo || 0) + c.speed * dt / 1000; s.cool += (92 - s.cool) * dt * 0.02 * (1 + (c.thr || 0)); s.fuel = Math.max(0.05, s.fuel - dt * (0.00002 + 0.00012 * (c.thr || 0)));
     const g = this.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wpx, hpx); g.drawImage(this.bg, 0, 0);
     g.setTransform(wpx / W, 0, 0, wpx / W, 0, 0); this.st.fg(g, s, c, this.t);
   }

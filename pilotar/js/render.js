@@ -2,11 +2,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=4.2';
-import { buildCity4 } from './cidade3d.js?v=4.2';
-import { buildHighway } from './estrada3d.js?v=4.2';
-import { ExhaustFx } from './flames.js?v=4.2';
-import * as G from './gfx.js?v=4.2';
+import { rng } from './tracks.js?v=4.3';
+import { buildCity4 } from './cidade3d.js?v=4.3';
+import { buildHighway } from './estrada3d.js?v=4.3';
+import { ExhaustFx } from './flames.js?v=4.3';
+import * as G from './gfx.js?v=4.3';
+import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.3';
+import { fleetDefs } from './frota.js?v=4.3';
+// pintura com verniz dos carros da frota: a mesma máscara (só a lata pinta; o verniz também só nela)
+const fleetPaint = m => { const p = maskPaint(G.paintMat(m)); p.metalness = m.metalness; p.roughness = m.roughness; p.clearcoatMap = m.roughnessMap; return p; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z), V2 = new THREE.Vector2();
@@ -147,12 +151,16 @@ export class World {
     for (const v of this.cars || []) for (const L of v.heads || []) if (L.userData.sh) { L.castShadow = hl; L.map = hl ? G.beamTex() : null; }
   }
   // carrega os modelos de todos os carros (progresso somado)
+  // (e a frota do trânsito: um arquivo com os 10 carros comuns, que também viram carros da garagem no modo admin)
   async loadCars(defs, onProgress) {
     const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-    const prog = defs.map(() => 0); this.templates = {}; await G.simplifierReady;
-    await Promise.all(defs.map((d, i) => loader.loadAsync(d.model, e => {
-      if (e.total) { prog[i] = e.loaded / e.total; onProgress && onProgress(prog.reduce((a, b) => a + b) / defs.length); }
-    }).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })));
+    const prog = defs.map(() => 0).concat(0), tell = (i, e) => { if (e.total) { prog[i] = e.loaded / e.total; onProgress && onProgress(prog.reduce((a, b) => a + b) / prog.length); } };
+    this.templates = {}; await G.simplifierReady;
+    const fleet = loadFleet(loader, 'assets/frota.glb', e => tell(defs.length, e)).then(F => {
+      this.fleet = F; this.fleetDefs = fleetDefs(F.cars);
+      for (const d of this.fleetDefs) this.templates[d.id] = this.prepModel(heroModel(F, d.fid), d);
+    }).catch(e => { console.warn('frota', e); this.fleet = null; this.fleetDefs = []; });
+    await Promise.all(defs.map((d, i) => loader.loadAsync(d.model, e => tell(i, e)).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })).concat(fleet));
   }
   // ajustes de material feitos uma vez por modelo (vidro sem transmissão, luzes)
   prepModel(model, d) {
@@ -163,7 +171,7 @@ export class World {
       if (!o.isMesh || !o.material) return;
       o.castShadow = true; o.receiveShadow = false;
       const m = o.material, n = m.name || '';
-      if (L.paint.test(n) && this.Q.paint) o.material = swap(m, c => c, G.paintMat(m));
+      if (L.paint.test(n) && this.Q.paint) o.material = swap(m, c => c, m.userData.mask ? fleetPaint(m) : G.paintMat(m));
       else if (L.glass(n)) o.material = swap(m, c => { c.color.set(0x14171b); c.transparent = true; c.opacity = L.glassOpacity || 0.88; c.roughness = 0.12; c.metalness = 0.1; if (c.transmission) c.transmission = 0; });
       else if (L.brake.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color(0xff1a0a); c.emissiveIntensity = 1.5; if (L.brakeSoft && c.map) c.emissiveMap = c.map; if (c.transmission) { c.transmission = 0; c.color.set(0x4a0303); c.opacity = 0.92; } c.userData.brake = true; });
       else if (L.head.test(n)) o.material = swap(m, c => { c.emissive = new THREE.Color((L.hl && L.hl.col) || G.HEADLIGHTS[(L.hl && L.hl.type) || 'led'].col); if (L.headSoft && c.map) { c.emissiveMap = c.map; c.emissiveIntensity = 0.35; } else c.emissiveIntensity = 1.5; });
@@ -178,7 +186,10 @@ export class World {
     model.traverse(o => {
       if (!o.isMesh || !o.material) return;
       const m = o.material;
-      if (paint != null && d.look.paint.test(m.name)) { if (!cache.has(m)) { const c = m.clone(); c.color.set(paint); c.metalness = 0.5; c.roughness = c.clearcoat ? 0.36 : 0.28; cache.set(m, c); } o.material = cache.get(m); }
+      if (paint != null && d.look.paint.test(m.name)) {
+        if (!cache.has(m)) { const c = m.clone(); c.color.set(paint); if (m.userData.mask) maskPaint(c); else { c.metalness = 0.5; c.roughness = c.clearcoat ? 0.36 : 0.28; } cache.set(m, c); }
+        o.material = cache.get(m);
+      }
       else if (m.userData.brake) { if (!cache.has(m)) { const c = m.clone(); cache.set(m, c); brakes.push(c); } o.material = cache.get(m); }
     });
     return { model, brakes };
@@ -187,6 +198,7 @@ export class World {
   // ------------------------------------------------------------ pista
   build(T) {
     const th = this.theme = weatherTheme(THEMES[T.theme], T.weather); const S = this.scene;
+    if (this.cityFx && this.cityFx.fleet) this.cityFx.fleet.dispose();
     while (S.children.length) S.remove(S.children[0]);
     this.T = T; this.cars = []; this.dynamic = []; this.lampDef = null; this.cityFx = null; this.shadowHook = null;
     if (this.lampSys) { this.lampSys.dispose(); this.lampSys = null; }
