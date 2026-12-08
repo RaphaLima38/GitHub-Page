@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.6', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=4.7', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
     const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
@@ -39,7 +39,7 @@ export const Snd = {
     document.addEventListener('visibilitychange', () => this.decks.forEach(d => { if (document.hidden) d.el.pause(); else d.el.play().catch(() => {}); }));
   },
   // ---------------------------------------------------------------- volumes
-  musicLevel() { return this.muted ? 0 : 0.6 * this.vol.master * this.vol.music; },
+  musicLevel() { return this.muted ? 0 : 0.6 * this.vol.master * this.vol.music * (this.gar ? 0.3 : 1); },
   setVol(k, v) {
     this.vol[k] = v; if (!this.ctx) return; const t = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9 * this.vol.master, t, 0.05);
@@ -54,6 +54,27 @@ export const Snd = {
       ch.engine = new AudioWorkletNode(this.ctx, ['c63', 'demon'].includes(d.sound) ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
       ch.engine.connect(ch.eg); ch.profile = d.sound; ch.whineK = d.whine;
     });
+  },
+  // ---------------------------------------------------------------- ronco na garagem (motor solto, sem carga do câmbio)
+  garage(def) {
+    if (!this.ready || !this.worklet) return false;
+    const t = this.ctx.currentTime;
+    if (this.gar) {
+      const g = this.gar; g.n.parameters.get('rpm').setTargetAtTime(0, t, 0.12); g.g.gain.setTargetAtTime(0, t, 0.12);
+      setTimeout(() => { g.n.port.postMessage({ stop: 1 }); g.n.disconnect(); g.g.disconnect(); }, 900); this.gar = null;
+    }
+    if (def) {
+      const n = new AudioWorkletNode(this.ctx, ['c63', 'demon'].includes(def.sound) ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 5, profile: def.sound } });
+      const g = this.ctx.createGain(); g.gain.value = 0.9 * this.vol.engine; n.parameters.get('rpm').value = 0; n.parameters.get('load').value = 0;
+      n.connect(g); g.connect(this.bus); this.gar = { n, g };
+    }
+    this.musicBus.gain.setTargetAtTime(this.musicLevel(), t, 0.4);
+    return true;
+  },
+  garagePop(a) { if (this.gar) this.gar.n.port.postMessage({ pop: a }); },
+  garageRev(rpm, load) {
+    if (!this.gar) return; const p = this.gar.n.parameters, t = this.ctx.currentTime;
+    p.get('rpm').setTargetAtTime(rpm, t, 0.012); p.get('load').setTargetAtTime(load, t, 0.02);
   },
   // ---------------------------------------------------------------- música (crossfade entre faixas e no loop)
   music(key) {

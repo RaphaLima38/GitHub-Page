@@ -5,8 +5,8 @@
 // contrária está livre, buzina para quem atrapalha e liga o pisca-alerta depois de bater.
 // Perto dos jogadores o carro vira carro de verdade (física dos carros da garagem, ver ia.js); longe, anda na faixa.
 // Escolhas por sorteio fixo (o mesmo nos dois aparelhos no online).
-import { clamp, wrap, K, persona, idm, curveSpeed, pedals, steerTo, physCar } from './ia.js?v=4.6';
-import { FROTA, pickModel } from './frota.js?v=4.6';
+import { clamp, wrap, K, persona, idm, curveSpeed, pedals, steerTo, physCar } from './ia.js?v=4.7';
+import { FROTA, pickModel } from './frota.js?v=4.7';
 const hash = (a, b) => { let h = Math.imul(a + 0x9e3779b9 | 0, 374761393) ^ Math.imul(b + 1 | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const DENS = { expressa: 1 / 55, anel: 1 / 60, av: 1 / 60, orla: 1 / 70, beira: 1 / 80, rampa: 1 / 90, rua: 1 / 110, ind: 1 / 120, resid: 1 / 170, vila: 1 / 190, serra: 1 / 220, parque: 1 / 400 };
 const NEAR = 110, FAR = 150;                       // vira carro de verdade a menos de NEAR m de um jogador; volta a mais de FAR
