@@ -4,7 +4,7 @@
 // acelera devagar, freia de leve antes das curvas e para na faixa de retenção.
 // Os números (ganhos do volante e dos pedais, tempo de reação, distâncias) foram ajustados e conferidos no treino:
 // a cidade inteira simulada sem tela (tools/treino-ia.mjs), medindo batidas, saídas da faixa, sinal vermelho e tranco.
-import { Car, AIDS } from './physics.js?v=4.5';
+import { Car, AIDS } from './physics.js?v=4.6';
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
