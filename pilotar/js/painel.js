@@ -77,6 +77,29 @@ const tireCol = t => t < 60 ? '#4aa8ff' : t < 85 ? '#3ddc6b' : t < 108 ? '#9be35
 // ------------------------------------------------ os painéis
 // valores de cada quadro (já suavizados): s.rpm, s.kmh, s.psi, s.f (fração do giro até o corte), c = carro
 const STYLES = {
+  // Fiat Uno Mille Fire: velocímetro grande no meio (sem conta-giros, como o de verdade), combustível e temperatura
+  // dos lados, hodômetro no LCD. Ponteiros laranja. Passou de 200 km/h (o da escada), o ponteiro bate no pino e treme.
+  uno: {
+    V: { min: 0, max: 200, a0: PI * 0.78, a1: PI * 2.22, major: 20, minor: 10, lab: 20, numR: 0.7, ns: 0.15, nw: 500, tick: '#efece4', num: '#efece4' },
+    F: { min: 0, max: 1, a0: PI * 1.18, a1: PI * 1.82, major: 0.5, minor: 0.25, lab: 1, fmt: v => v ? 'F' : 'E', numR: 0.6, ns: 0.24, nw: 700, red: [0, 0.12], tick: '#efece4', num: '#efece4' },
+    C: { min: 50, max: 130, a0: PI * 1.18, a1: PI * 1.82, major: 40, minor: 20, lab: 80, fmt: v => v < 90 ? 'C' : 'H', numR: 0.6, ns: 0.24, nw: 700, red: [112, 130], tick: '#efece4', num: '#efece4' },
+    bg(g) {
+      housing(g);
+      bezel(g, 260, 90, 74, 3, 'dark'); dial(g, 260, 90, 74, this.V); txt(g, 'km/h', 260, 62, 8, '#a8a59c', { w: 500 });
+      bezel(g, 108, 98, 42, 2.5, 'dark'); dial(g, 108, 98, 42, this.F); txt(g, 'COMB.', 108, 118, 7, '#a8a59c', { w: 600 });
+      bezel(g, 412, 98, 42, 2.5, 'dark'); dial(g, 412, 98, 42, this.C); txt(g, '°C', 412, 118, 7, '#a8a59c', { w: 600 });
+      txt(g, 'FIAT', 260, 26, 9, '#6f6c66', { w: 800 });
+      screen(g, 226, 124, 68, 22, 4, '#0f120c');
+    },
+    fg(g, s, c, t) {
+      const over = s.kmh > this.V.max, mach = s.kmh / 1235;   // passou do fim do velocímetro: o LCD mostra a velocidade (e o Mach)
+      txt(g, over ? (mach >= 0.8 ? `${Math.round(s.kmh)} M${mach.toFixed(1)}` : `${gearTxt(c)}  ${Math.round(s.kmh)} km/h`) : `${gearTxt(c)}  ${String(Math.round(s.odo || 0)).padStart(6, '0')}`, 260, 135.5, 9, over && mach >= 1 && t % 0.5 < 0.25 ? '#fff1d6' : gc(c, '#ffb35c'), { w: 600, f: 'JetBrains Mono' });
+      needle(g, 108, 98, 42, ang(this.F, s.fuel), { c: '#ff7a1a', len: 0.8, w: 2.2 });
+      needle(g, 412, 98, 42, ang(this.C, s.cool), { c: '#ff7a1a', len: 0.8, w: 2.2 });
+      needle(g, 260, 90, 74, ang(this.V, s.kmh) + (over ? Math.sin(t * 55) * 0.025 + Math.sin(t * 23) * 0.015 : 0), { c: '#ff7a1a', len: 0.88 });
+      if (c.input && c.input.hb) { g.beginPath(); g.arc(178, 140, 7, 0, PI * 2); g.strokeStyle = '#ff3b2f'; g.lineWidth = 2; g.stroke(); txt(g, '!', 178, 140.5, 9, '#ff3b2f', { w: 800 }); }
+    },
+  },
   // carro comum (frota do trânsito, modo admin): dois mostradores analógicos de fundo preto, marcha e hodômetro no LCD
   comum: {
     T: { min: 0, max: 8, a0: PI * 0.75, a1: PI * 2.25, major: 1, minor: 0.5, lab: 1, red: [6.5, 8], numR: 0.68, ns: 0.2, nw: 500 },
@@ -228,10 +251,10 @@ export class Painel {
   constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.bg = document.createElement('canvas'); this.id = null; this.px = 0; this.s = { rpm: 0, kmh: 0, psi: 0, f: 0, fuel: 0.82, cool: 45 }; this.t = 0; this.sweep = 0; }
   // carro novo: escolhe o painel e faz a varredura dos ponteiros (como ao dar a partida)
   set(def) {
-    const id = STYLES[def.id] ? def.id : def.fleet ? 'comum:' + def.id : 'gt3rs';
+    const id = STYLES[def.id] ? def.id : def.fid === 'unoesc' || def.fid === 'uno' ? 'uno' : def.fleet ? 'comum:' + def.id : 'gt3rs';
     if (id !== this.id) {
       this.id = id; this.px = 0;
-      if (def.fleet) { const hi = Math.ceil((def.spec.rpmHi + 600) / 1000); this.st = { ...STYLES.comum, T: { ...STYLES.comum.T, max: hi, red: [Math.round(def.spec.rpmHi / 500) / 2, hi] } }; }   // conta-giros do motor de cada um
+      if (def.fleet && id !== 'uno') { const hi = Math.ceil((def.spec.rpmHi + 600) / 1000); this.st = { ...STYLES.comum, T: { ...STYLES.comum.T, max: hi, red: [Math.round(def.spec.rpmHi / 500) / 2, hi] } }; }   // conta-giros do motor de cada um
       else this.st = STYLES[id];
     }
     this.sweep = 1.3; this.s.fuel = 0.82; this.s.cool = 48; this.s.odo = this.s.odo || 30000 + Math.random() * 90000;

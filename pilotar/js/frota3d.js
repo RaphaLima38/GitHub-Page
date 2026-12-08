@@ -1,6 +1,6 @@
 // PILOTAR — frota em 3D: carrega os 10 carros comuns, desenha o trânsito em lotes e monta o carro da garagem.
 import * as THREE from 'three';
-import { FROTA, FIDX } from './frota.js?v=4.7';
+import { FROTA, FIDX } from './frota.js?v=4.8';
 
 // ---------------------------------------------------------------- carregar
 // pintura: o atlas tem a lata em cinza e a máscara (onde é pintura) no canal R do mapa de rugosidade; a cor vem da

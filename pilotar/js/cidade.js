@@ -7,7 +7,7 @@
 // Via Expressa elevada a 8 m cruzando de leste a oeste, com trevo na Av. Central. Semente fixa: a mesma cidade
 // em qualquer aparelho (também no online). Metros; x para a direita, y para baixo (como as outras pistas).
 
-import { makeTraffic } from './transito.js?v=4.7';
+import { makeTraffic } from './transito.js?v=4.8';
 const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

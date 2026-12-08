@@ -392,7 +392,7 @@ export class Car {
       const m = A.id, race = m === 'drift' || m === 'off', side = Math.abs(this.beta) > 0.2, brake = this.brk > 0.2;
       const gap = this.t - this.lastSh, r1 = this.gear > 1 ? rAt(this.gear - 1) : 1e9, L = (a, b) => (a + (b - a) * u) * hi;
       // giro mínimo antes de reduzir (com o pé mais fundo, segura mais giro)
-      const dn = Math.max(S.idle + 350, m === 'conforto' ? L(0.2, 0.36) : m === 'esporte' ? L(0.32, 0.45) : L(0.4, 0.5));
+      const dn = S.dnRpm || Math.max(S.idle + 350, m === 'conforto' ? L(0.2, 0.36) : m === 'esporte' ? L(0.32, 0.45) : L(0.4, 0.5));
       let up = m === 'conforto' ? (u > 0.9 ? hi - 300 : L(0.3, 0.72))
         : m === 'esporte' ? (u > 0.9 ? hi - 120 : this.latUse > 0.55 || u < 0.1 ? hi * 0.88 : L(0.48, 0.9))   // tirou o pé: segura a marcha
           : (u > 0.9 ? (this.limT > (side ? 0.9 : 0.12) ? 0 : 1e9) : side && u > 0.3 ? 1e9 : u < 0.1 ? hi * 0.9 : L(0.55, 0.85));   // corrida: bate no corte antes
@@ -434,7 +434,8 @@ export class Car {
     // ajuda: as rodas da frente tendem a apontar para onde o carro vai (como o cáster de um carro real)
     // de ré a roda alinha com o movimento ao contrário (vfd = ângulo que deixa o pneu dianteiro sem deriva)
     const vf = Math.atan2(vy + this.r * S.a, Math.max(Math.abs(vx), 1)), vfd = vx < -0.5 ? -vf : vf;
-    const gripSteer = 1.25 * mu * G * L / Math.max(spd * spd, 1);
+    const vd = S.dfSteer ? (S.dfV ? Math.min(vx * vx, S.dfV * S.dfV) : vx * vx) : 0;   // (dfSteer: o volante conta com a pressão aerodinâmica)
+    const gripSteer = 1.25 * mu * G * (1 + ((S.dfF || 0) + (S.dfR || 0)) * vd / W) * L / Math.max(spd * spd, 1);
     const apk = Math.tan(Math.PI / (2 * S.c)) / S.bF;      // ângulo de deriva do pico do pneu dianteiro
     const counter = Math.sign(this.steer) === Math.sign(vfd) && Math.abs(vfd) > 0.05;
     // agarrado no asfalto, o volante leva o pneu dianteiro até o pico; de lado (drift) e com pneus de drift, limite antigo
@@ -454,9 +455,10 @@ export class Car {
     const hb = !locked && !!inp.hb;
     // cargas: transferência longitudinal + pressão aerodinâmica (cresce com o quadrado da velocidade)
     if (this.ground) this.vertical(dt);
-    const v2 = vx * vx, Fs = W * S.b / L, Rs = W * S.a / L;
-    const Fzf = Math.max(0.25 * W, Fs - S.m * this.ax * S.h / L) + (S.dfF || 0) * v2;
-    const Fzr = Math.max(0.25 * W, Rs + S.m * this.ax * S.h / L) + (S.dfR || 0) * v2;
+    // (dfV: a pressão aerodinâmica para de crescer nessa velocidade · axCap: limita a transferência de carga)
+    const v2 = S.dfV ? Math.min(vx * vx, S.dfV * S.dfV) : vx * vx, Fs = W * S.b / L, Rs = W * S.a / L, axw = S.axCap ? clamp(this.ax, -S.axCap, S.axCap) : this.ax;
+    const Fzf = Math.max(0.25 * W, Fs - S.m * axw * S.h / L) + (S.dfF || 0) * v2;
+    const Fzr = Math.max(0.25 * W, Rs + S.m * axw * S.h / L) + (S.dfR || 0) * v2;
     // transferência lateral (dividida entre os eixos pelas barras/molas) e sensibilidade à carga: o pneu de fora
     // ganha menos do que o de dentro perde, então o eixo que recebe mais transferência perde aderência
     const ls = S.ls || 0, lt = S.m * Math.abs(this.ay) * S.h / (S.tw || 1.6), ltF = S.ltdF ?? 0.5;
@@ -596,6 +598,10 @@ export class Car {
     this.sl = Math.max(0, wD * R - Math.max(0, vx));
     let fx = Fxr + Fxf * cs - Fyf * sn - espBrake * Math.sign(vx) - S.drag * vx * Math.abs(vx) - 0.012 * W * clamp(vx / 2, -1, 1) - S.roll * vx - (this.offroad ? 900 * this.offroad * Math.sign(vx) * Math.min(1, Math.abs(vx)) : 0);
     let fy = Fyr + Fxf * sn + Fyf * cs;
+    // Uno com escada: a escada vira foguete (pé no fundo, de 90 km/h para cima, fora do corte de giro) e, freando, freio aerodinâmico
+    this.jet = S.jet && vx > 0 ? this.thr * clamp((vx - 25) / 40, 0, 1) * clamp((S.rpmHi - this.rpm) / 250, 0, 1) : 0;
+    if (this.jet) fx += S.jet * this.jet;
+    if (S.aBrk && bIn > 0) fx -= S.aBrk * bIn * vx * Math.abs(vx);
     if (this.ground) {   // ladeira: a gravidade puxa ao longo do chão (subida freia, descida empurra, rua torta puxa de lado)
       const on = Math.min(1, (this.cF + this.cR) / 2); fx -= W * this.slp * on; fy -= W * this.sll * on;
     }

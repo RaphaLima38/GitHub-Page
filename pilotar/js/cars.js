@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=4.7';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=4.8';
 
 export const CARS = [
   {
@@ -67,6 +67,25 @@ export const CARS = [
     },
     paints: [['Preto Pitch Black', null, '#111214'], ['Vermelho TorRed', 0xc81d17], ['Laranja Go Mango', 0xe8621a], ['Roxo Plum Crazy', 0x4a1f6e], ['Verde F8', 0x2e4a2c], ['Cinza Destroyer', 0x56595c], ['Branco White Knuckle', 0xe7e7e3], ['Azul IndiGo', 0x1c2a6e]],
     credit: 'Modelo 3D "Dodge Demon HPE1200" de RPMRender (licença padrão do Sketchfab), simplificado para a web.',
+  },
+  // Fiat Uno Mille e o Uno com escada: feitos com a frota do trânsito (mesmo modelo, ficha e luzes vêm de frota.js)
+  {
+    id: 'uno', fid: 'uno', name: 'Fiat Uno Mille Fire', brand: 'Fiat', short: 'Uno Mille', year: 2004, tag: 'Econômico e valente',
+    model: null, sound: 'uno', spec: null, whine: 0.5,
+    sheet: [['Motor', '1.0 8V Fire, 4 cilindros, aspirado'], ['Potência', '66 cv a 6.000 rpm (etanol)'], ['Torque', '93 N·m (9,5 kgfm) a 2.500 rpm'], ['0–100 km/h', '15 s · máxima 150 km/h'], ['Corte de giro', '6.500 rpm'], ['Tração', 'dianteira'], ['Câmbio', 'manual de 5 marchas'], ['Peso', '820 kg']],
+    bars: { Potência: 0.12, Aderência: 0.35, Drift: 0.15, Estabilidade: 0.5 },
+    look: null,
+    paints: [['Branco Banchisa', 0xe9e9e6], ['Vermelho Alpine', 0xa3141a], ['Prata Bari', 0xb7babd], ['Preto Vesúvio', 0x121315], ['Azul Mônaco', 0x1e3c78], ['Verde Toscana', 0x1f4a32], ['Bege Savana', 0xc3ae86], ['Cinza Scandium', 0x5b5f64]].map(([n, c]) => [n, c, '#' + c.toString(16).padStart(6, '0')]),
+    credit: 'Modelo 3D "PSX Fiat Uno 5-door" de Elite engineer (CC BY 4.0), com a escada, o rack e as cintas feitos para o jogo.',
+  },
+  {
+    id: 'unoesc', fid: 'unoesc', name: 'Uno com escada', brand: 'Fiat', short: 'Uno com escada', year: 2004, tag: 'Sinistramente quebrado',
+    model: null, sound: 'uno_esc', spec: null, whine: 0.9,
+    sheet: [['Motor', '1.0 8V Fire, 4 cilindros (dizem)'], ['Potência', 'ninguém sabe'], ['Torque', 'sim'], ['Escada', 'é um foguete'], ['0–100 km/h', '1 s'], ['0–200 km/h', 'em primeira'], ['Máxima', '5.000 km/h (Mach 4)'], ['Freio', 'de 5.000 a 0 em 8 s'], ['Curva', 'até 5 g'], ['Tração', 'nas quatro (ninguém explica)'], ['Câmbio', 'manual de 5 marchas'], ['Carga', 'escada de alumínio de 2 lances, bandeirinha vermelha']],
+    bars: { Potência: 1, Aderência: 1, Drift: 0.3, Estabilidade: 1 },
+    look: null,
+    paints: [['Branco Banchisa', 0xe9e9e6], ['Prata Bari', 0xb7babd], ['Vermelho Alpine', 0xa3141a], ['Bege Savana', 0xc3ae86], ['Cinza Scandium', 0x5b5f64]].map(([n, c]) => [n, c, '#' + c.toString(16).padStart(6, '0')]),
+    credit: 'Modelo 3D "PSX Fiat Uno 5-door" de Elite engineer (CC BY 4.0), com a escada, o rack e as cintas feitos para o jogo.',
   },
 ];
 export const carById = id => CARS.find(c => c.id === id) || CARS[0];
