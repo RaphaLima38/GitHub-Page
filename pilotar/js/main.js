@@ -208,7 +208,7 @@ function start(fromNet) {
   if (on) paints[1] = paintOf(rdef, Math.min(state.peer.paint || 0, rdef.paints.length - 1));
   Snd.setCars(defs); Snd.music(mode === 'tempo' ? 'volta' : 'drift');
   state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], carSpec(d)); c.def = d; c.assist = ASSIST[opt.assist];
-    c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.manual = opt.box === 'manual'; c.warm(opt.tt === 'ideal'); return c; });
+    c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.manual = opt.box === 'manual'; c.warm(opt.tt === 'ideal'); if (T.ground) { c.ground = T.ground; c.settle(sp[i][3] || 0); } return c; });
   state.views = state.cars.map((c, i) => world.addCar(c, c.def, paints[i]));
   state.scores = state.cars.map(() => new DriftScore());
   state.cars.forEach(c => { c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; c.lap = 0; c.half = false; c.lapStart = 0; c.best = null; c.laps = []; c.done = false; c.prevS = 0; c.stuck = 0; c.rw = [null, null]; c.wrong = 0; });
@@ -249,7 +249,8 @@ function hitWall(c, px, py, nx, ny, pen, sc, ovx = 0, ovy = 0) {
 }
 // muros em segmentos (sentido horário: a normal (-dy, dx) aponta para dentro da área livre)
 function wallSegs(c, walls, sc) {
-  for (const [px, py] of c.points()) for (const [ax, ay, bx, by] of walls) {
+  for (const [px, py] of c.points()) for (const w of walls) {
+    const [ax, ay, bx, by] = w; if (w.length > 4 && (c.z < w[4] - 0.6 || c.z > w[5])) continue;
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
     const qx = ax + dx * t, qy = ay + dy * t, nx = -dy / Math.sqrt(l2), ny = dx / Math.sqrt(l2);
     const side = (px - qx) * nx + (py - qy) * ny;
@@ -287,17 +288,18 @@ function collideCity(c, sc) {
   wallSegs(c, T.wallsFor ? T.wallsFor(c) : T.walls, sc);
   let wd = 99;
   for (const o of T.near(c.x, c.y)) {
+    if (o.z1 != null && (c.z < o.z0 - 0.6 || c.z > o.z1)) continue;
     const dx = o.x - c.x, dy = o.y - c.y, R = o.r != null ? o.r : (o.R || (o.R = Math.hypot(o.hx, o.hy)));
     const dd = Math.sqrt(dx * dx + dy * dy) - R; if (dd < wd) wd = dd;
     if (dd > 2.8) continue;
     if (o.r != null) circleHit(c, o, sc); else boxHit(c, o, sc, 0, 0);
   }
   for (const L of T.lanes) for (const a of L.cars) {
-    const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 42) continue;
+    const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 42 || Math.abs((a.z || 0) - c.z) > 2) continue;
     const vn = boxHit(c, { x: a.x, y: a.y, hx: 2.2, hy: 0.92, c: a.co, s: a.si }, sc, a.v * a.co, a.v * a.si);
     if (vn > 1.5) { a.stun = Math.max(a.stun, 2.5 + vn * 0.15); a.v *= 0.4; }
   }
-  const sf = T.surfAt(c.x, c.y);
+  const sf = T.surfAt(c.x, c.y, c.z);
   c.surface = GRIP[sf] * (state.wet ? (sf === 1 || sf === 2 ? 0.8 : 0.9) : 1); c.offroad = sf === 0 || sf === 4 ? 1 : 0;
   c.wallDist = Math.max(0.5, wd + 1.2);
   if (state.phase === 'menu') c.si = nearest(T, c.x, c.y, c.si, 12).i;
@@ -391,7 +393,7 @@ function update(dt) {
     // preso: volta para a pista (na cidade, para a rua mais próxima)
     c.stuck = c.speed < 0.8 && c.input.gas && state.phase === 'race' ? c.stuck + dt : 0;
     if (c.stuck > 2.5 && !T.arena) {
-      if (T.city) { [c.x, c.y, c.h] = T.resetAt(c.x, c.y, c.h); msg('DE VOLTA À RUA', 1); }
+      if (T.city) { const r = T.resetAt(c.x, c.y, c.h, c.z); [c.x, c.y, c.h] = r; if (c.ground) c.settle(r[3] || 0); msg('DE VOLTA À RUA', 1); }
       else { const n = c.si; c.x = T.X[n]; c.y = T.Y[n]; c.h = Math.atan2(T.TY[n], T.TX[n]); msg('DE VOLTA À PISTA', 1); }
       c.vx = c.vy = c.r = 0; c.stuck = 0; c.wF = c.wR = c.inF = c.inR = 0;
     }
@@ -619,7 +621,7 @@ function makeCones(T) {
 }
 function demoStart() {
   const T = state.T = makeTrack(opt.mode === 'online' && Net.live && !Net.host && state.netCfg ? state.netCfg : curCfg()); world.build(T); Snd.setTheme(T.theme); perf.warm = 4;
-  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], carSpec(d)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i;
+  const d = carById(opt.car), sp = spawnPoints(T), c = new Car(0, sp[0][0], sp[0][1], sp[0][2], carSpec(d)); c.def = d; c.aid = AIDS.conforto; c.warm(true); c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; if (T.ground) { c.ground = T.ground; c.settle(sp[0][3] || 0); }
   state.cars = [c]; state.views = [world.addCar(c, d, paintOf(d))]; state.scores = [new DriftScore()];
   makeCones(T);
   drawMinimap(true);
@@ -927,6 +929,7 @@ function netSend(dt) {
     th: r2(c.thr), sp: r2(c.spin), sr: r3(c.slipR), sf: r3(c.slipF), hb: c.input.hb ? 1 : 0, lk: (c.lockF ? 1 : 0) | (c.lockR ? 2 : 0), tt: c.tires.map(w => Math.round(w.ts)),
     pop: r2(c.pop), n: c.neutral ? 1 : 0, ds: c.downshift || 0, bl: c.blipT > 0 ? 1 : 0, of: c.offroad ? 1 : 0, su: r2(c.surface), ax: r2(c.ax || 0), ay: r2(c.ay || 0),
     sc: Math.round(sc.total + (sc.combo || 0)), lap: c.lap, dn: c.done ? 1 : 0, fin: c.finish || 0 };
+  if (c.ground) { m.z = r2(c.z); m.pp = r3(c.pit); m.pr = r3(c.rol); }
   if (Net.host && state.T.city && g.n % 4 === 0) m.tr = state.T.lanes.flatMap(L => L.cars.map(a => [Math.round(a.d * 10) / 10, r2(a.v), a.stun > 0 ? Math.round(a.stun * 10) / 10 : 0]));
   Net.send(m);
 }
@@ -963,6 +966,7 @@ function netRemote(dt) {
   c.tires.forEach((w, q) => { w.ts = b.tt[q]; });
   if (b.pop > c.pop) c.pop = b.pop; else c.pop = Math.max(0, c.pop - dt);
   c.downshift = b.ds; c.blipT = b.bl ? 0.1 : 0;
+  if (b.z != null) { c.z = L(a.z ?? b.z, b.z); c.pit = L(a.pp ?? b.pp, b.pp); c.rol = L(a.pr ?? b.pr, b.pr); }
   const co = Math.cos(c.h), si = Math.sin(c.h), fx = c.vx * co + c.vy * si, fy = -c.vx * si + c.vy * co;
   c.beta = Math.hypot(c.vx, c.vy) > 2 ? Math.atan2(fy, Math.abs(fx)) : 0;
   c.wheelRoll += fx / c.s.wheelR * dt; c.wheelSpin += (fx + c.spin * 25) / c.s.wheelR * dt;
