@@ -128,6 +128,7 @@ function padMenu() {
   const pressed = i => pad.buttons[i] && pad.buttons[i].pressed, edge = i => { const p = pressed(i), was = padPrev[i]; padPrev[i] = p; return p && !was; };
   const A = edge(0), B = edge(1), L = edge(4), R = edge(5), S = edge(9);
   if (S && (state.phase === 'race' || state.phase === 'count' || state.phase === 'paused')) togglePause();
+  if (edge(3) && state.phase === 'race') flipNow();   // Y: desvirar
   if (state.phase === 'menu') {
     const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
     let dx = (pressed(15) || ax > 0.6 ? 1 : 0) - (pressed(14) || ax < -0.6 ? 1 : 0), dy = (pressed(13) || ay > 0.6 ? 1 : 0) - (pressed(12) || ay < -0.6 ? 1 : 0);
@@ -254,7 +255,8 @@ function hitWall(c, px, py, nx, ny, pen, sc, ovx = 0, ovy = 0, shape = 'wall') {
   let [vpx, vpy] = c.pointVel(px, py); vpx -= ovx; vpy -= ovy; const vn = vpx * nx + vpy * ny; if (vn <= 0) return 0;
   if (vn > 2 && c.onHit) c.onHit(px, py, nx, ny, vn, shape);   // amassa (dano.js)
   const IZ = c.s.iz * 2.5, rx = px - c.x, ry = py - c.y, rn = rx * ny - ry * nx;
-  const j = 1.12 * vn / (1 / c.s.m + rn * rn / IZ); c.impulse(px, py, -j * nx, -j * ny, IZ);
+  const e = shape === 'pole' ? 0.05 : 0.14 - 0.11 * clamp((vn - 4) / 14, 0, 1);   // (batida forte amassa e gruda; leve quica um pouco)
+  const j = (1 + e) * vn / (1 / c.s.m + rn * rn / IZ); c.impulse(px, py, -j * nx, -j * ny, IZ);
   knock(c, -j * nx, -j * ny, shape === 'car' ? 'car' : 'wall');   // pancada grande: tomba/capota (capota.js)
   const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty, rt = rx * ty - ry * tx;
   if (sc !== false && world.sparks && shape !== 'pole' && Math.abs(vt) > 6 && Math.random() < 0.5) world.sparks.emit(px, py, (c.z || 0) + 0.35, vpx * 0.6, vpy * 0.6, 2 + (Math.abs(vt) / 6 | 0));   // raspando no muro: faísca
@@ -313,6 +315,7 @@ function smash(c, o, px, py, nx, ny, vn, sc) {
   const fx = world.cityFx, parts = fx && fx.breakProp && o.src ? fx.breakProp(o.src) : null, [cmK, snd, roll] = SMASH[o.kind] || [0.5, 'wall', 1.5];
   // (o pé sai bem mais rápido que o carro, como numa batida quase elástica de coisa leve; o carro que bateu não esbarra
   // nele de novo no primeiro instante)
+  if (world.sparks && (o.kind === 'poste' || o.kind === 'semaforo')) world.sparks.emit(px, py, (c.z || 0) + 0.5, c.vx * 0.5, c.vy * 0.5, 5 + (vn / 3 | 0));   // (metal: faísca)
   if (parts && world.debris) { const vo = (vn - dv) * 1.5 + 1.5; world.debris.spawn(parts, { m, kind: o.kind, cmK, roll, p: [px, py, (c.z || 0) + 0.55], pv: [nx * vo, ny * vo, vo * 0.05], ign: c, ignT: 0.18 }); }
   const p0 = state.cars[0], d = p0 ? Math.hypot(p0.x - px, p0.y - py) : 0, k = sc === false ? Math.max(0, 1 - d / 60) : 1;
   if (k > 0) Snd.hit(Math.min(14, vn) * k, snd);
@@ -411,7 +414,7 @@ function carCar(a, b, onlyA, who) {
   const cp = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2], va = a.pointVel(...cp), vb = b.pointVel(...cp);
   const vn = (vb[0] - va[0]) * nx + (vb[1] - va[1]) * ny; if (vn >= 0) return;
   const IH = a.s.iz * 2.2, ra = (cp[0] - a.x) * ny - (cp[1] - a.y) * nx, rb = (cp[0] - b.x) * ny - (cp[1] - b.y) * nx;
-  const j = -1.2 * vn / (2 / a.s.m + ra * ra / IH + rb * rb / IH);
+  const j = -(1.2 - 0.15 * clamp((-vn - 4) / 14, 0, 1)) * vn / (2 / a.s.m + ra * ra / IH + rb * rb / IH);
   a.impulse(cp[0], cp[1], -j * nx, -j * ny, IH); if (!onlyA) b.impulse(cp[0], cp[1], j * nx, j * ny, IH);
   knock(a, -j * nx, -j * ny, 'car'); if (!onlyA) knock(b, j * nx, j * ny, 'car');
   if (-vn > 2) { if (a.onHit) a.onHit(cp[0], cp[1], nx, ny, -vn, 'car'); if (b.onHit && !onlyA) b.onHit(cp[0], cp[1], -nx, -ny, -vn, 'car'); }   // amassa (dano.js)

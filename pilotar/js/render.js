@@ -461,7 +461,7 @@ export class World {
     G.mergeRigid(model); G.shadowProxy(model);
     for (const p of pivots) { const st = new Set([p.spin]); G.mergeRigid(p.spin); G.mergeRigid(p.steer, st); G.shadowProxy(p.spin); G.shadowProxy(p.steer, st); }
     const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null, cs };
-    v.dmg = new CarDamage(v, d, { debris: this.debris, smoke: this.smoke });   // amassa, solta peça (dano.js)
+    v.dmg = new CarDamage(v, d, { debris: this.debris, smoke: this.smoke, sparks: this.sparks });   // amassa, solta peça (dano.js)
     // chamas do escape (jato animado, faíscas e clarão à noite)
     const outs = (Array.isArray(L.exhaust[0]) ? L.exhaust : [L.exhaust]).map(e => new THREE.Vector3(e[0], e[1], -car.s.b - e[2]));
     v.fx = new ExhaustFx(this.scene, root, outs, { q: this.q, n: this.Q.flames, night: !!(this.theme.lamps || this.T.theme === 'noite' || this.T.theme === 'tunel'), size: outs.length > 1 ? 0.85 : 1.15 });
@@ -784,11 +784,11 @@ class Sparks {
     this.pts.frustumCulled = false; S.add(this.pts);
     this.p = Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 1, m: 1, gz: 0 }));
   }
-  emit(x, y, z, vx, vy, n) {
+  emit(x, y, z, vx, vy, n, glass = false) {   // (glass: cacos de vidro, brilho branco que fica mais no chão)
     const gz = this.g(x, y, z + 0.5);
     for (let k = 0; k < n; k++) {
       const s = this.p[this.i = (this.i + 1) % this.N], a = Math.random() * 6.283, sp = 1.5 + Math.random() * 4;
-      s.x = x; s.y = y; s.z = Math.max(z, gz + 0.03); s.vx = vx + Math.cos(a) * sp; s.vy = vy + Math.sin(a) * sp; s.vz = 1 + Math.random() * 3; s.t = 0; s.m = 0.25 + Math.random() * 0.45; s.gz = gz;
+      s.x = x; s.y = y; s.z = Math.max(z, gz + 0.03); s.vx = vx + Math.cos(a) * sp; s.vy = vy + Math.sin(a) * sp; s.vz = 1 + Math.random() * 3; s.t = 0; s.m = glass ? 0.8 + Math.random() * 1.2 : 0.25 + Math.random() * 0.45; s.gz = gz; s.gl = glass;
     }
     this.live = 1;
   }
@@ -801,7 +801,9 @@ class Sparks {
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       if (s.z < s.gz + 0.02) { s.z = s.gz + 0.02; s.vz *= -0.35; s.vx *= 0.6; s.vy *= 0.6; }
       const u = s.t / s.m, e = (1 - u) * (1 - u) * 1.8;
-      P[i3] = s.x; P[i3 + 1] = s.z; P[i3 + 2] = s.y; C[i3] = e; C[i3 + 1] = e * (0.6 - u * 0.35); C[i3 + 2] = e * 0.18 * (1 - u);
+      P[i3] = s.x; P[i3 + 1] = s.z; P[i3 + 2] = s.y;
+      if (s.gl) { const f = (0.35 + 0.65 * Math.abs(Math.sin(s.t * 23 + k))) * (1 - u) * 0.9; C[i3] = f; C[i3 + 1] = f; C[i3 + 2] = f * 1.1; }   // (cintila)
+      else { C[i3] = e; C[i3 + 1] = e * (0.6 - u * 0.35); C[i3 + 2] = e * 0.18 * (1 - u); }
     }
     const a = this.pts.geometry.attributes; a.position.needsUpdate = a.color.needsUpdate = true; this.live = any;
   }

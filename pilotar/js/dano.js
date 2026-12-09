@@ -12,11 +12,12 @@ import * as THREE from 'three';
 const MAT = { gt3rs: 'carbono', gtr: 'fibra' };   // material do parachoque (o resto: plástico)
 const BODY = 0, BF = 1, BR = 2, HOOD = 3, ML = 4, MR = 5, LFL = 6, LFR = 7, LRL = 8, LRR = 9, GONE = 255;
 const V = new THREE.Vector3(), Q = new THREE.Quaternion(), AX = new THREE.Vector3();
+const sst = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const noise = (x, y, z) => Math.sin(x * 7.1 + y * 3.3) * Math.sin(y * 6.3 - z * 5.7) * Math.sin(z * 8.9 + x * 2.1);
 
 export class CarDamage {
-  constructor(v, d, { debris, smoke }) {
-    Object.assign(this, { v, car: v.car, debris, smoke, kind: MAT[d.id] || 'plastico', q: [], hp: new Float32Array(10), gone: new Uint8Array(10), front: 0, rear: 0, st: 0, hang: null, hood: 0, hoodT: 0 });
+  constructor(v, d, { debris, smoke, sparks }) {
+    Object.assign(this, { v, car: v.car, debris, smoke, sparks, kind: MAT[d.id] || 'plastico', q: [], hp: new Float32Array(10), gone: new Uint8Array(10), front: 0, rear: 0, st: 0, hang: null, hood: 0, hoodT: 0 });
     v.root.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(v.body.matrixWorld).invert(), L = d.look, box = new THREE.Box3();
     this.M = [];
@@ -141,14 +142,16 @@ export class CarDamage {
         if (flat) f *= Math.max(0.12, Math.min(1, 1 - (Math.abs(ey) - 0.3) / 0.7));
         // resistência da região
         const zn = (z - this.cz) / this.hl, yn = (y - this.y0) / this.H;
-        let k = Math.abs(zn) > 0.55 ? 1 : yn > 0.55 ? 0.3 : 0.55;
+        // (pontas do carro amassam fácil e fundo; a cabine resiste; a transição é suave, sem vinco na divisa)
+        const ke = sst(0.45, 0.65, Math.abs(zn)), kc = sst(0.45, 0.65, yn);
+        let k = 0.55 + (0.3 - 0.55) * kc; k += (1 - k) * ke;
         if (r === BF || r === BR) k *= soft;
         let push = Math.min(s, d) * f * k; if (push < 0.002) continue;
         const wr = 1 + 0.35 * noise(x, y, z);   // rugas
         push *= wr;
         off[i3] -= nx * push; off[i3 + 2] -= nz * push; off[i3 + 1] += flat ? noise(z, x, y) * push * 0.18 : -ny * push;
         // limite por região (a cabine aguenta)
-        const cap = Math.abs(zn) > 0.55 ? 0.6 : yn > 0.55 ? 0.18 : 0.28, ol = Math.hypot(off[i3], off[i3 + 1], off[i3 + 2]);
+        let cap = 0.28 + (0.18 - 0.28) * kc; cap += (0.6 - cap) * ke; const ol = Math.hypot(off[i3], off[i3 + 1], off[i3 + 2]);
         if (ol > cap) { const q = cap / ol; off[i3] *= q; off[i3 + 1] *= q; off[i3 + 2] *= q; }
         moved = true; m.chg[i] = 1;
       }
@@ -212,13 +215,14 @@ export class CarDamage {
   // peça solta: os triângulos da região saem do carro e viram destroço (pedaços: racha em n)
   detach(r, mass, h, pieces = 1) {
     this.gone[r] = 1;
-    const c = this.car, v = this.v, out = [];
+    const c = this.car, v = this.v, out = [], cg = [0, 0, 0, 0];
     for (const m of this.M) if (m.lst) delete m.lst[r];
     v.body.updateMatrixWorld(true);
     for (const m of this.M) {
       const ix = m.g.index, a = ix.array, sel = [];
       for (let t = 0; t < a.length; t += 3) if (m.reg[a[t]] === r && m.reg[a[t + 1]] === r && m.reg[a[t + 2]] === r) sel.push(t);
       if (!sel.length) continue;
+      for (const t of sel) { const i3 = a[t] * 3; cg[0] += m.p0[i3]; cg[1] += m.p0[i3 + 1]; cg[2] += m.p0[i3 + 2]; cg[3]++; }
       // em pedaços: corta pela posição de lado (x) de cada triângulo
       const groups = Array.from({ length: pieces }, () => []);
       for (const t of sel) { const xm = (m.p0[a[t] * 3] + m.p0[a[t + 1] * 3] + m.p0[a[t + 2] * 3]) / 3, k = Math.min(pieces - 1, Math.max(0, Math.floor((xm / this.hw + 1) / 2 * pieces + (Math.random() - 0.5) * 0.4))); groups[k].push(t); }
@@ -240,12 +244,17 @@ export class CarDamage {
     }
     // farol/lanterna quebrado: apaga aquele lado
     if ((r === LFL || r === LFR) && v.heads) { const k = r === LFL ? 0 : 1; if (v.heads[k]) v.heads[k].intensity = 0; v.hlOff = v.hlOff || [0, 0]; v.hlOff[r === LFL ? 1 : 0] = 1; }
+    // vidro (farol, lanterna, retrovisor): cacos brilhando no chão
+    if (cg[3] && this.sparks && r !== BF && r !== BR && r !== HOOD) {
+      V.set(cg[0] / cg[3], cg[1] / cg[3], cg[2] / cg[3]).applyMatrix4(v.body.matrixWorld);
+      this.sparks.emit(V.x, V.z, V.y, c.vx * 0.8, c.vy * 0.8, r === ML || r === MR ? 8 : 14, true);
+    }
     if (!this.debris) return;
     out.forEach(parts => {
       if (!parts) return;
       const kick = 1.5 + Math.random() * 2, side = (Math.random() - 0.5) * 3;
       this.debris.spawn(parts, { m: mass / out.filter(Boolean).length, kind: 'peca', cmK: 0.5, roll: 2.5, mu: 0.45, e: 0.3, ign: c,
-        v: [c.vx * 0.85 - (h ? h.nx : 0) * kick + side * -Math.sin(c.h), c.vy * 0.85 - (h ? h.ny : 0) * kick + side * Math.cos(c.h), 0.8 + Math.random() * 1.6],
+        v: [c.vx * 0.85 - (h && h.nx || 0) * kick + side * -Math.sin(c.h), c.vy * 0.85 - (h && h.ny || 0) * kick + side * Math.cos(c.h), 0.8 + Math.random() * 1.6],
         w: [(Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8] });
     });
   }
