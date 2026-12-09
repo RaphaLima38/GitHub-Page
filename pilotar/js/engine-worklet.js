@@ -141,6 +141,27 @@ const PROFILES = {
         bed: 0.6, airTau: 0.64, airRise: 0.02, spin: [1.0, 1.1, 0.42, 0.016, 1.6], whump: [250, 0.6], level: 0.4 } },
   },
 
+  // Ferrari 812 Superfast: F140GA 6.5 V12 aspirado a 65°, ordem 1-7-5-11-3-9-6-12-2-8-4-10 (as bancadas alternam:
+  // uma combustão a cada 60°, cada bancada a cada 120°, como dois 6 em linha). Coletores longos 6-em-1 de mesmo
+  // comprimento, escape quádruplo com válvulas que abrem com giro e carga. Pulsos curtos e iguais: o som é liso
+  // e agudo, sem borbulho; perto do corte (8.900 rpm, nota de ~890 Hz) vira o grito metálico típico do V12.
+  f812: {
+    cyl: 12, bank: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+    primary: [0.58, 0.62, 0.6, 0.64, 0.57, 0.63, 0.59, 0.61, 0.6, 0.65, 0.58, 0.62], primG: -0.34, primLp: [4200, 60],
+    banks: [[0.88, -0.3, 3200], [0.9, -0.3, 3100]], bankD: 0.00015, main: null,
+    chamber: [0.26, 480, 0.35, 2200], bypHp: 200, tail: [0.38, 420, -0.3, 3400],
+    runner: [[0.26, 0.5, 3800], [0.27, 0.5, 3700]], box: [[780, 1.1], [2300, 1.8]], inLp: 5200,
+    limit: 8900, limDrop: 6000, limRise: [8200, 3000], limH: [200, 200],
+    nLim: 4000, nCut: { limDrop: 4200, limRise: [6000, 2000], limH: [70, 110], pop: 0.25, amp: 0.4 },
+    rpmRef: 8900, idle: [900, 3000], lumpyIdle: 0.07, idleBoost: 1,
+    flapLoad: [0.3, 0.7], flapRpm: [2800, 4500], muff: [650, 2600, 0.09], bypMix: 0.7,
+    inRpm: [3500, 8500], inGain: 1.1, afterfire: 0.02, popScale: 0.85,
+    shift: { dur: 0.045, depth: 0.4, manual: false, pop: true }, vtec: null, gain: 0.95, prBase: 6.5, prTime: 0.00024, turb: 0.42, rad: 1.8,
+    outLp: 8500, aRpm: 0.35, cov: 0.03, jitHi: 0.35,
+    edge: { g: 0.26, tr: 0.00001, td: 0.0003, hp: 1600, lp: 8000, p: 1.5, q: 2 },
+    peq: [[160, 0.7, -2, 'ls'], [1700, 1.2, 3, 'pk'], [3400, 1.4, 2.5, 'pk']],
+  },
+
   // Mercedes C63 AMG (W204): M156 6.2 V8 aspirado, virabrequim cruzado, ordem 1-5-4-2-6-3-7-8
   // (cilindros 1-4 na bancada direita, 5-8 na esquerda). Uma combustão a cada 90°, mas cada bancada
   // recebe pulsos desiguais (180-90-180-270°): é isso que faz o "borbulho" do V8. Escape duplo, uma

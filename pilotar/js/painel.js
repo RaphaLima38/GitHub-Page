@@ -223,6 +223,38 @@ const STYLES = {
       needle(g, 262, 86, 78, ang(this.T, s.rpm / 1000), { c: '#ff2a1a', len: 0.9 });
     },
   },
+  // Ferrari 812 Superfast: conta-giros analógico amarelo no centro (até 10.000, faixa vermelha a partir de 9.000) com a
+  // marcha numa janela embaixo, duas telas TFT de 7" dos lados (velocidade e modo do manettino à esquerda; pneus,
+  // água e combustível à direita) e as luzes vermelhas de troca (no aro do volante, no carro de verdade)
+  f812: {
+    T: { min: 0, max: 10, a0: PI * 0.72, a1: PI * 2.28, major: 1, minor: 0.5, lab: 1, red: [9, 10], numR: 0.68, ns: 0.21, nw: 700, face: '#d9a40c', face2: '#ffd43b', tick: '#141414', num: '#141414', redC: '#d01414', redNums: true, redW: 0.09 },
+    bg(g) {
+      housing(g);
+      screen(g, 18, 26, 150, 124, 12); screen(g, 352, 26, 150, 124, 12);
+      bezel(g, 260, 90, 74, 4, 'dark'); dial(g, 260, 90, 74, this.T);
+      txt(g, 'x1000 giri/min', 260, 69, 7, '#3a2c00', { w: 700 });
+      rr(g, 242, 108, 36, 30, 5); g.fillStyle = '#0b0b0c'; g.fill(); g.strokeStyle = 'rgba(0,0,0,.5)'; g.stroke();
+      txt(g, 'km/h', 93, 104, 9, '#9a9a9a', { w: 600 });
+      txt(g, 'PNEUS', 400, 38, 8, '#9a9a9a', { w: 700 }); txt(g, 'ÁGUA', 456, 38, 8, '#9a9a9a', { w: 700 }); txt(g, 'COMB.', 456, 88, 8, '#9a9a9a', { w: 700 });
+    },
+    fg(g, s, c, t) {
+      // luzes de troca: vermelhas acendendo de fora para dentro; no corte piscam
+      const n = 5, on = clamp((s.f - 0.78) / 0.2, 0, 1) * n, blink = s.f > 0.985 && (t * 12 | 0) % 2;
+      for (const x of [171, 343]) for (let i = 0; i < n; i++) { const lit = !blink && i < on; rr(g, x, 120 - i * 15, 6, 11, 2); g.fillStyle = lit ? '#ff2418' : 'rgba(255,255,255,.07)'; if (lit) { g.shadowColor = '#ff2418'; g.shadowBlur = 9; } g.fill(); g.shadowBlur = 0; }
+      txt(g, gearTxt(c), 260, 124, 22, gc(c, '#ffffff'), { w: 700, f: 'JetBrains Mono' });
+      needle(g, 260, 90, 74, ang(this.T, s.rpm / 1000), { c: '#e3170f', glow: '#ff3b1f', blur: 3, len: 0.93, w: 2.8, hub: 0.14, hub1: '#2a2a2c', hub2: '#050506' });
+      // tela esquerda: velocidade e o manettino
+      txt(g, `${Math.round(s.kmh)}`, 93, 76, 40, '#ffffff', { w: 600, f: 'JetBrains Mono' });
+      const man = { conforto: 'SPORT', esporte: 'RACE', drift: 'CT OFF', off: 'ESC OFF' }[c.aid && c.aid.id] || 'SPORT';
+      rr(g, 48, 118, 90, 20, 5); g.fillStyle = man === 'ESC OFF' ? '#d01414' : man === 'CT OFF' ? '#e8a10c' : '#1b1c20'; g.fill();
+      txt(g, man, 93, 128.5, 10, man === 'SPORT' || man === 'RACE' ? '#ffd43b' : '#0b0b0c', { w: 800 });
+      txt(g, c.manual ? 'M' : 'AUTO', 34, 40, 8, '#ffd43b', { al: 'left', w: 700 });
+      // tela direita: temperatura dos pneus, água e combustível
+      c.tires.forEach((w, i) => { const x = 381 + (i % 2) * 24, y = 50 + (i >> 1) * 46; rr(g, x, y, 14, 32, 4); g.fillStyle = tireCol(w.tc); g.fill(); txt(g, `${Math.round(w.tc)}`, x + 7, y + 40, 8, '#d0d0d0', { f: 'JetBrains Mono' }); });
+      txt(g, `${Math.round(s.cool)}°`, 456, 60, 15, s.cool > 112 ? '#ff4a3d' : '#ffffff', { w: 600, f: 'JetBrains Mono' });
+      for (let i = 0; i < 8; i++) { rr(g, 436 + (i % 4) * 11, 100 + (i >> 2) * 13, 9, 9, 2); g.fillStyle = i < Math.round(s.fuel * 8) ? '#ffd43b' : 'rgba(255,255,255,.08)'; g.fill(); }
+    },
+  },
   // Dodge Challenger SRT Demon 170: dois mostradores grandes (conta-giros à esquerda, velocímetro à direita) com aro
   // prateado e, no meio, a tela de 7" com a pressão do compressor (páginas de desempenho SRT) e a marcha
   demon: {

@@ -1,8 +1,8 @@
 // Estrada: rodovia reta sem fim, 3 faixas por sentido com canteiro de concreto no meio.
 // O eixo da pista é y = 0 e ela corre ao longo de x. Quem vai para +x anda no lado y > 0 (mão direita).
-import { GRIP } from './cidade.js?v=5.1';
-import { idm, persona } from './ia.js?v=5.1';
-import { FROTA, pickModel, UNO, UNOESC } from './frota.js?v=5.1';
+import { GRIP } from './cidade.js?v=5.2';
+import { idm, persona } from './ia.js?v=5.2';
+import { FROTA, pickModel, UNO, UNOESC } from './frota.js?v=5.2';
 // o Uno com escada (ver transito.js): encontra um jogador, acelera tudo e some
 const DEMON = { agg: 1, drv: 1, T: 0.45, s0: 1.2, A: 200, B: 11, alat: 19, pat: 0.2, sigT: 0.25 };   // (na estrada ele passa de Mach 1,9 e some)
 const jetOf = a => { const j = a.jx || (a.jx = { jet: 1, s: { jet: 1, a: 1.2, b: 1.16 } }); j.x = a.x; j.y = a.y; j.z = a.z || 0; j.h = a.h; j.speed = a.v; j.vx = a.v * Math.cos(a.h); j.vy = a.v * Math.sin(a.h); return j; };   // Uno com escada fugindo: foguete e barreira do som (sonico.js)

@@ -2,10 +2,10 @@
 // o cenário é gerado em blocos de 100 m a partir do número do bloco, então nunca se repete e volta igual se você der ré.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lowCar, lowCarLights } from './carro3d.js?v=5.1';
-import { HW } from './estrada.js?v=5.1';
-import { blobTex } from './gfx.js?v=5.1';
-import { FleetView } from './frota3d.js?v=5.1';
+import { lowCar, lowCarLights } from './carro3d.js?v=5.2';
+import { HW } from './estrada.js?v=5.2';
+import { blobTex } from './gfx.js?v=5.2';
+import { FleetView } from './frota3d.js?v=5.2';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const SNAP = 48, LEN = 2400, CH = 100, NCH = 9;   // passo da pista; comprimento visível; tamanho do bloco; blocos para cada lado
