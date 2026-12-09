@@ -32,7 +32,7 @@ void main() {
   gl_FragColor = vec4(c * a * 2.4, a);
 }`;
 let dotTex = null;
-function sparkTex() {
+export function sparkTex() {
   if (dotTex) return dotTex;
   const cv = document.createElement('canvas'); cv.width = cv.height = 32; const x = cv.getContext('2d');
   const g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');

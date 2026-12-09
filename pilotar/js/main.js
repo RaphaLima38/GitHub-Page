@@ -8,6 +8,7 @@ import { Net } from './net.js?v=4.9';
 import { Painel } from './painel.js?v=4.9';
 import { FINISH } from './gfx.js?v=4.9';
 import { CREDIT as FLEET_CREDIT } from './frota.js?v=4.9';
+import { knock, unflip } from './capota.js?v=4.9';
 const VER = '4.9';
 
 const $ = id => document.getElementById(id);
@@ -55,6 +56,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
   if (e.code === 'KeyM') toggleSound();
   if (e.code === 'KeyF') showFps(!perf.show);
+  if (e.code === 'KeyV') flipNow();   // desvirar o carro capotado
   if (e.code === 'KeyT' && (state.phase === 'race' || state.phase === 'count')) cycleAid();
   if (e.code === 'KeyG' && (state.phase === 'race' || state.phase === 'count')) { setBox(opt.box === 'manual' ? 'auto' : 'manual'); msg(`CÂMBIO ${opt.box === 'manual' ? 'MANUAL' : 'AUTOMÁTICO'}`, 1.2); }
   if (e.code === 'KeyR' && (state.phase === 'race' || state.phase === 'paused')) start();
@@ -218,7 +220,7 @@ function start(fromNet) {
   if (on) paints[1] = state.peer.col || paintOf(rdef, Math.min(state.peer.paint || 0, rdef.paints.length - 1));
   Snd.setCars(defs); Snd.music(mode === 'tempo' ? 'volta' : 'drift');
   state.cars = defs.map((d, i) => { const c = new Car(i, sp[i][0], sp[i][1], sp[i][2], carSpec(d)); c.def = d; c.assist = ASSIST[opt.assist];
-    c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.manual = opt.box === 'manual'; c.warm(opt.tt === 'ideal'); if (T.ground) { c.ground = T.ground; c.settle(sp[i][3] || 0); } return c; });
+    c.aid = AIDS[opt.aid]; c.wearOn = opt.wear; c.manual = opt.box === 'manual'; c.canRoll = true; c.warm(opt.tt === 'ideal'); if (T.ground) { c.ground = T.ground; c.settle(sp[i][3] || 0); } return c; });
   state.views = state.cars.map((c, i) => world.addCar(c, c.def, paints[i]));
   state.scores = state.cars.map(() => new DriftScore());
   state.cars.forEach(c => { c.si = T.arena ? 0 : nearestGlobal(T, c.x, c.y).i; c.lap = 0; c.half = false; c.lapStart = 0; c.best = null; c.laps = []; c.done = false; c.prevS = 0; c.stuck = 0; c.rw = [null, null]; c.wrong = 0; });
@@ -253,7 +255,9 @@ function hitWall(c, px, py, nx, ny, pen, sc, ovx = 0, ovy = 0, shape = 'wall') {
   if (vn > 2 && c.onHit) c.onHit(px, py, nx, ny, vn, shape);   // amassa (dano.js)
   const IZ = c.s.iz * 2.5, rx = px - c.x, ry = py - c.y, rn = rx * ny - ry * nx;
   const j = 1.12 * vn / (1 / c.s.m + rn * rn / IZ); c.impulse(px, py, -j * nx, -j * ny, IZ);
+  knock(c, -j * nx, -j * ny, shape === 'car' ? 'car' : 'wall');   // pancada grande: tomba/capota (capota.js)
   const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty, rt = rx * ty - ry * tx;
+  if (sc !== false && world.sparks && shape !== 'pole' && Math.abs(vt) > 6 && Math.random() < 0.5) world.sparks.emit(px, py, (c.z || 0) + 0.35, vpx * 0.6, vpy * 0.6, 2 + (Math.abs(vt) / 6 | 0));   // raspando no muro: faísca
   const jt = clamp(vt / (1 / c.s.m + rt * rt / IZ), -0.3 * j, 0.3 * j); c.impulse(px, py, -jt * tx, -jt * ty, IZ);
   if (vn > 3 && sc !== false) { world.shake = Math.min(1.6, vn * 0.12); Snd.hit(vn, 'wall'); if (sc) sc.crash(); buzz(Math.min(80, vn * 6)); }
   return vn;
@@ -409,6 +413,7 @@ function carCar(a, b, onlyA, who) {
   const IH = a.s.iz * 2.2, ra = (cp[0] - a.x) * ny - (cp[1] - a.y) * nx, rb = (cp[0] - b.x) * ny - (cp[1] - b.y) * nx;
   const j = -1.2 * vn / (2 / a.s.m + ra * ra / IH + rb * rb / IH);
   a.impulse(cp[0], cp[1], -j * nx, -j * ny, IH); if (!onlyA) b.impulse(cp[0], cp[1], j * nx, j * ny, IH);
+  knock(a, -j * nx, -j * ny, 'car'); if (!onlyA) knock(b, j * nx, j * ny, 'car');
   if (-vn > 2) { if (a.onHit) a.onHit(cp[0], cp[1], nx, ny, -vn, 'car'); if (b.onHit && !onlyA) b.onHit(cp[0], cp[1], -nx, -ny, -vn, 'car'); }   // amassa (dano.js)
   if (-vn > 2.5) {
     if (who === -1) { const d = Math.hypot(a.x - world.cam.x, a.y - world.cam.y); if (d < 90) Snd.hit(-vn * clamp(1.4 - d / 70, 0.15, 1), 'car'); return; }   // dois carros comuns
@@ -467,18 +472,20 @@ function update(dt) {
   cs.forEach((c, i) => {
     if (i >= nl) { if (rem) tireFx(c, dt, false); return; }
     const sc = state.scores[i];
-    if (state.phase === 'race' && !c.done) sc.update(c, dt);
+    if (c.tb) tumbleFx(c, i, sc, dt);
+    else if (state.phase === 'race' && !c.done) sc.update(c, dt);
     if (!T.arena && !T.city) laps(c, dt);
-    tireFx(c, dt, false);
-    if (c.ground) bumps(c, i);
+    if (!c.tb) tireFx(c, dt, false); else c.rw = c.fw = null;
+    if (c.ground && !c.tb) bumps(c, i);
     // preso: volta para a pista (na cidade, para a rua mais próxima)
-    c.stuck = c.speed < 0.8 && c.input.gas && state.phase === 'race' ? c.stuck + dt : 0;
+    c.stuck = c.speed < 0.8 && c.input.gas && state.phase === 'race' && !c.tb ? c.stuck + dt : 0;
     if (c.stuck > 2.5 && !T.arena) {
       if (T.city) { const r = T.resetAt(c.x, c.y, c.h, c.z); [c.x, c.y, c.h] = r; if (c.ground) c.settle(r[3] || 0); msg('DE VOLTA À RUA', 1); }
       else { const n = c.si; c.x = T.X[n]; c.y = T.Y[n]; c.h = Math.atan2(T.TY[n], T.TX[n]); msg('DE VOLTA À PISTA', 1); }
-      c.vx = c.vy = c.r = 0; c.stuck = 0; c.wF = c.wR = c.inF = c.inR = 0;
+      c.vx = c.vy = c.r = 0; c.stuck = 0; c.wF = c.wR = c.inF = c.inR = 0; c.tb = null; c.flipped = false;
     }
   });
+  flipUI();
   if (on) netSend(dt);
   // cones
   for (const k of cones) {
@@ -486,6 +493,7 @@ function update(dt) {
     k.mesh.position.set(k.x, 0, k.y); k.mesh.rotation.set(k.tilt * Math.cos(k.ta), k.ta, k.tilt * Math.sin(k.ta));
   }
   world.smoke.update(dt, cs, WIND);
+  if (world.sparks) world.sparks.update(dt);
   cs.forEach((c, i) => world.syncCar(state.views[i], dt));
   // fim de prova
   if (state.phase === 'race') {
@@ -509,6 +517,21 @@ function sound(cs, dt) {
 }
 // fumaça e marcas de pneu: traseira no drift/freio de mão, rodas de tração quando patinam
 // (a patinação curtinha que o controle de tração deixa passar não marca o asfalto)
+// capotando: pancadas da lata no chão (som, tremida, vibração, perde o combo), faísca raspando e o botão de desvirar
+function tumbleFx(c, i, sc, dt) {
+  const T = c.tb, b = T.bang; T.bang = 0;
+  if (b > 3) {
+    Snd.hit(b * 1.5, 'car'); sc.crash();
+    if (i === 0 || !state.two) world.shake = Math.max(world.shake || 0, Math.min(1.6, b * 0.16));
+    if (i === 0) buzz(Math.min(120, b * 14));
+  }
+  if (T.sp && world.sparks) { const [x, y, z, vx, vy, s] = T.sp; world.sparks.emit(x, y, z, vx * 0.7, vy * 0.7, 2 + (s / 4 | 0)); T.sp = null; }
+}
+function flipUI() {
+  const nl = state.online ? 1 : state.cars.length, any = state.phase !== 'menu' && state.cars.slice(0, nl).some(c => c.flipped);
+  const el = $('flip'); if (el && el.classList.contains('hidden') === any) el.classList.toggle('hidden', !any);
+}
+function flipNow() { const nl = state.online ? 1 : state.cars.length; for (const c of state.cars.slice(0, nl)) if (c.flipped) unflip(c); }
 function tireFx(c, dt, demo) {
   const sp = clamp(c.speed / 6, 0, 1), burn = c.spin > 0.4 && c.speed < 6 ? c.spin * 0.8 : 0;
   const sR = c.awd ? c.spinR : c.fwd ? 0 : c.spin, sF = c.awd ? c.spinF : c.fwd ? c.spin : 0;   // patinação de cada eixo (integral: os dois)
@@ -1125,6 +1148,7 @@ function netSend(dt) {
     pop: r2(c.pop), n: c.neutral ? 1 : 0, ds: c.downshift || 0, bl: c.blipT > 0 ? 1 : 0, of: c.offroad ? 1 : 0, su: r2(c.surface), ax: r2(c.ax || 0), ay: r2(c.ay || 0),
     sc: Math.round(sc.total + (sc.combo || 0)), lap: c.lap, dn: c.done ? 1 : 0, fin: c.finish || 0 };
   if (c.ground) { m.z = r2(c.z); m.pp = r3(c.pit); m.pr = r3(c.rol); }
+  if (c.tb) { m.tq = c.tb.q.map(r3); m.tz = r2(c.tb.cz); }   // capotando: orientação inteira
   if (Net.host && state.T.city && g.n % 4 === 0) m.tr = state.T.traffic ? state.T.traffic.pack(state.cars) : (state.T.hcars || []).map(a => [Math.round(a.d * 10) / 10, r2(a.v), a.stun > 0 ? Math.round(a.stun * 10) / 10 : 0, a.lane.k, Math.round(a.r * 10) / 10]);
   Net.send(m);
 }
@@ -1165,6 +1189,7 @@ function netRemote(dt) {
   if (b.pop > c.pop) c.pop = b.pop; else c.pop = Math.max(0, c.pop - dt);
   c.downshift = b.ds; c.blipT = b.bl ? 0.1 : 0;
   if (b.z != null) { c.z = L(a.z ?? b.z, b.z); c.pit = L(a.pp ?? b.pp, b.pp); c.rol = L(a.pr ?? b.pr, b.pr); }
+  c.tq = b.tq || null; if (b.tq) c.tcz = b.tz;
   const co = Math.cos(c.h), si = Math.sin(c.h), fx = c.vx * co + c.vy * si, fy = -c.vx * si + c.vy * co;
   c.beta = Math.hypot(c.vx, c.vy) > 2 ? Math.atan2(fy, Math.abs(fx)) : 0;
   c.wheelRoll += fx / c.s.wheelR * dt; c.wheelSpin += (fx + c.spin * 25) / c.s.wheelR * dt;
@@ -1236,7 +1261,7 @@ $('credits').innerHTML = [
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
   ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 4.9.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
-$('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
+$('flip').onclick = flipNow; $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
 addEventListener('visibilitychange', () => { if (document.hidden && state.phase === 'race') togglePause(true); });
 addEventListener('pagehide', () => Net.leave(true));

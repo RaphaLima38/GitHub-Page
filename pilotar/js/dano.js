@@ -53,6 +53,13 @@ export class CarDamage {
     // onde ficam as rodas (para desalinhar na batida)
     this.wheels = v.pivots.map(p => ({ p, x: p.steer.position.x, z: p.steer.position.z }));
     this.car.onHit = (px, py, nx, ny, vn, shape) => this.hit(px, py, nx, ny, vn, shape);
+    // capotando (capota.js): ponto e normal no carro da física (x frente, y esquerda, z cima, do centro de massa) → carroceria
+    const hcg = this.car.s.h;
+    this.car.onHit3 = (x, y, z, nx, ny, nz, vn) => {
+      const b = [-y, z + hcg, x, -ny, nz, nx];
+      for (const h of this.q) if (h.b && Math.hypot(h.b[0] - b[0], h.b[1] - b[1], h.b[2] - b[2]) < 0.6) { if (vn > h.vn) Object.assign(h, { b, vn }); return; }
+      if (this.q.length < 6) this.q.push({ b, vn, shape: 'wall' });
+    };
   }
 
   // batida (física: ponto, normal para dentro do que bateu, velocidade de batida): junta as do mesmo quadro
@@ -91,8 +98,14 @@ export class CarDamage {
 
   apply(h) {
     const vn = h.vn; if (vn < 2.2) return;
-    const [bx, bz, nbx, nbz] = this.local(h.px, h.py, h.nx, h.ny), nl = Math.hypot(nbx, nbz) || 1, nx = nbx / nl, nz = nbz / nl;
-    const by = this.y0 + Math.min(0.55, this.H * 0.42), d = Math.min(0.7, (vn - 2) * 0.034);
+    // batida de lado (plano, na altura do parachoque) ou, capotando, com normal 3D (teto e coluna no chão)
+    let bx, by, bz, nx, ny = 0, nz, d;
+    if (h.b) { [bx, by, bz, nx, ny, nz] = h.b; d = Math.min(0.5, (vn - 2) * 0.06); }
+    else {
+      const [lx, lz, nbx, nbz] = this.local(h.px, h.py, h.nx, h.ny), nl = Math.hypot(nbx, nbz) || 1;
+      bx = lx; bz = lz; nx = nbx / nl; nz = nbz / nl; by = this.y0 + Math.min(0.55, this.H * 0.42); d = Math.min(0.7, (vn - 2) * 0.034);
+    }
+    const flat = !h.b;
     const shape = h.shape, Rh = shape === 'pole' ? 0.3 : shape === 'car' ? 1.0 : 1.1;
     const zn0 = (bz - this.cz) / this.hl;
     // quanto cada peça sente a batida
@@ -119,13 +132,13 @@ export class CarDamage {
       for (let i = 0, n = reg.length; i < n; i++) {
         const r = reg[i]; if (r === GONE) continue;
         const i3 = i * 3, x = p0[i3] + off[i3], y = p0[i3 + 1] + off[i3 + 1], z = p0[i3 + 2] + off[i3 + 2];
-        const ex = x - bx, ez = z - bz, s = ex * nx + ez * nz + d; if (s <= 0) continue;
-        const tx = ex - nx * (ex * nx + ez * nz), tz = ez - nz * (ex * nx + ez * nz), rh = Math.hypot(tx, tz);
+        const ex = x - bx, ey = y - by, ez = z - bz, en = ex * nx + ey * ny + ez * nz, s = en + d; if (s <= 0) continue;
+        const tx = ex - nx * en, tz = ez - nz * en, rh = flat ? Math.hypot(tx, tz) : Math.hypot(tx, ey - ny * en, tz);
         let f;
         if (shape === 'pole') { const R = Rh + d * 0.9; if (rh >= R) continue; f = (1 - rh / R) ** 1.5; }
         else if (shape === 'car') { const R = Rh + d; if (rh >= R) continue; f = 1 - (rh / R) ** 2; }
         else { const R = Rh + d; f = rh < R ? 1 : rh < R + 0.6 ? 1 - (rh - R) / 0.6 : 0; if (!f) continue; }
-        const ry = Math.abs(y - by); f *= Math.max(0.12, Math.min(1, 1 - (ry - 0.3) / 0.7));
+        if (flat) f *= Math.max(0.12, Math.min(1, 1 - (Math.abs(ey) - 0.3) / 0.7));
         // resistência da região
         const zn = (z - this.cz) / this.hl, yn = (y - this.y0) / this.H;
         let k = Math.abs(zn) > 0.55 ? 1 : yn > 0.55 ? 0.3 : 0.55;
@@ -133,7 +146,7 @@ export class CarDamage {
         let push = Math.min(s, d) * f * k; if (push < 0.002) continue;
         const wr = 1 + 0.35 * noise(x, y, z);   // rugas
         push *= wr;
-        off[i3] -= nx * push; off[i3 + 2] -= nz * push; off[i3 + 1] += noise(z, x, y) * push * 0.18;
+        off[i3] -= nx * push; off[i3 + 2] -= nz * push; off[i3 + 1] += flat ? noise(z, x, y) * push * 0.18 : -ny * push;
         // limite por região (a cabine aguenta)
         const cap = Math.abs(zn) > 0.55 ? 0.6 : yn > 0.55 ? 0.18 : 0.28, ol = Math.hypot(off[i3], off[i3 + 1], off[i3 + 2]);
         if (ol > cap) { const q = cap / ol; off[i3] *= q; off[i3 + 1] *= q; off[i3 + 2] *= q; }

@@ -146,6 +146,7 @@ body.playing #hud{display:block}
 #lights{display:none;gap:10px;margin-top:8px;padding:10px 14px;background:rgba(10,9,8,.85);border:1px solid var(--stroke);border-radius:12px}
 #lights i{width:28px;height:28px;border-radius:50%;background:#2a0805;border:2px solid #3a1310}#lights i.on{background:radial-gradient(circle at 40% 35%,#ff8a7a,#e3170a 55%,#7a0a04);box-shadow:0 0 20px #e3170a}
 #msg{position:absolute;top:22%;left:0;right:0;text-align:center;font:italic 900 34px Inter;letter-spacing:2px;color:var(--amber-l);text-shadow:0 4px 24px #000;opacity:0;transition:opacity .2s}#msg.big{font-size:64px}
+#flip{position:fixed;top:30%;left:50%;transform:translateX(-50%);z-index:7;padding:14px 26px;border-radius:14px;border:2px solid var(--amber-l);background:rgba(10,12,16,.82);color:var(--amber-l);font:italic 900 22px Inter;letter-spacing:1.5px;cursor:pointer;box-shadow:0 6px 28px #000a;animation:flipIn .25s ease-out}#flip small{display:block;font:600 11px Inter;letter-spacing:1px;color:#fffa;margin-top:3px}#flip:hover{background:rgba(40,30,10,.9)}#flip.hidden{display:none}@keyframes flipIn{from{opacity:0;transform:translate(-50%,10px)}}
 .panel{position:absolute;bottom:16px;padding:10px 14px;background:var(--panel);border:1px solid var(--stroke);border-radius:14px;min-width:210px}
 .panel.p1{left:16px}.panel.p2{right:16px;display:none}#hud.two .panel.p2{display:block}#hud.two #minimap{display:none}
 .panel .lbl{font:600 11px Inter;color:var(--muted)}.panel .score{font:italic 900 24px Inter}
@@ -210,7 +211,7 @@ body[data-touch=inclinar] #recal{display:block}
 body.pad #touch{display:none!important}
 .mobileOnly{display:none}body.mobile .mobileOnly{display:block}
 body.mobile .panel{bottom:auto;top:10px;min-width:0;padding:6px 10px}body.mobile .cluster{width:min(300px,36vw);bottom:max(4px,env(safe-area-inset-bottom))}body.mobile .spd b{font-size:26px}body.mobile #minimap{display:none}body.mobile .keys{display:none}
-body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
+body.mobile #msg{font-size:24px}body.mobile #flip small{display:none}body.mobile #flip{left:auto;right:max(18px,env(safe-area-inset-right));transform:none;top:22%;animation:none}body.mobile .combo .pts{font-size:32px}
 @media (max-width:760px){#tracks{grid-template-columns:1fr}#menu::before{background:rgba(13,11,9,.82)}#menu[data-scr=title]::before{background:radial-gradient(ellipse at 50% 45%,rgba(13,11,9,.35),rgba(13,11,9,.9) 80%)}#menu[data-scr=garage]::before{background:linear-gradient(0deg,rgba(13,11,9,.9) 0%,rgba(13,11,9,.6) 45%,transparent 65%)}.scr{padding:14px;padding-bottom:14px}#scrGarage .card{align-self:flex-end;max-height:58%}#gHint,.hints{display:none}.slider{grid-template-columns:90px 1fr 36px}.keys{grid-template-columns:1fr}}
 @media (orientation:landscape) and (max-height:520px){.card{padding:14px}h3{margin:10px 0 6px}.track span{display:none}.cta{margin-top:10px;padding:10px}.mainNav{margin:12px 0 8px}.mainNav button{padding:6px 14px}.mainNav button b{font-size:24px}.news{display:none}#scrGarage .card{align-self:center;max-height:100%}#menu[data-scr=garage]::before{background:linear-gradient(90deg,rgba(13,11,9,.7),transparent 55%)}.scr{padding-bottom:14px}}
 </style>
@@ -388,6 +389,7 @@ body.mobile #msg{font-size:24px}body.mobile .combo .pts{font-size:32px}
 <div class="overlay hidden" id="results"><div class="card" style="width:min(520px,100%)"><h1 class="logo" style="font-size:44px" id="resTitle">FIM DE PROVA</h1>
   <table id="resTable"></table><div class="btns"><button class="main" id="again">Correr de novo</button><button id="resMenu">Menu</button></div></div></div>
 
+<button id="flip" class="hidden">DESVIRAR<small>tecla V</small></button>
 <div id="touch">
   <div id="steerZone"><div id="steerTrack"><div id="steerKnob"></div></div></div>
   <div class="tbtn" id="btnL">◀</div><div class="tbtn" id="btnR">▶</div>
