@@ -11,13 +11,15 @@ import * as THREE from 'three';
 
 const MAT = { gt3rs: 'carbono', gtr: 'fibra' };   // material do parachoque (o resto: plástico)
 const BODY = 0, BF = 1, BR = 2, HOOD = 3, ML = 4, MR = 5, LFL = 6, LFR = 7, LRL = 8, LRR = 9, GONE = 255;
-const V = new THREE.Vector3(), Q = new THREE.Quaternion(), AX = new THREE.Vector3();
+const V = new THREE.Vector3(), V2 = new THREE.Vector3(), Q = new THREE.Quaternion(), AX = new THREE.Vector3();
 const sst = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const noise = (x, y, z) => Math.sin(x * 7.1 + y * 3.3) * Math.sin(y * 6.3 - z * 5.7) * Math.sin(z * 8.9 + x * 2.1);
 
 export class CarDamage {
   constructor(v, d, { debris, smoke, sparks }) {
-    Object.assign(this, { v, car: v.car, debris, smoke, sparks, kind: MAT[d.id] || 'plastico', q: [], hp: new Float32Array(10), gone: new Uint8Array(10), front: 0, rear: 0, st: 0, hang: null, hood: 0, hoodT: 0 });
+    Object.assign(this, { v, car: v.car, debris, smoke, sparks, kind: MAT[d.id] || 'plastico', q: [], hp: new Float32Array(10), gone: new Uint8Array(10), st: 0, hang: null, hood: 0, hoodT: 0,
+      crF: 0, rad: 0, radS: 0, eng: 0, engS: 0, cool: 1, msgT: 0, said: 0, rearEng: d.id === 'gt3rs' });
+    this.car.water = 52 + Math.random() * 8;   // temperatura da água (°C): esquenta rodando; o painel mostra
     v.root.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(v.body.matrixWorld).invert(), L = d.look, box = new THREE.Box3();
     this.M = [];
@@ -28,7 +30,10 @@ export class CarDamage {
       const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), Mi = M.clone().invert(), p0 = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { V.fromBufferAttribute(pa, i).applyMatrix4(M); p0[i * 3] = V.x; p0[i * 3 + 1] = V.y; p0[i * 3 + 2] = V.z; box.expandByPoint(V); }
       const nm = o.material && o.material.name || '', light = L.head && L.head.test(nm) ? 'h' : L.brake && L.brake.test(nm) ? 'b' : null;
-      this.M.push({ o, g, M, Mi, p0, off: new Float32Array(n * 3), reg: new Uint8Array(n), chg: new Uint8Array(n), light, paint: L.paint && L.paint.test(nm), dirty: false });
+      // sombra simplificada (gfx.shadowProxy): os vértices desta peça estão lá, na mesma ordem, a partir de sp.vo
+      const sp = o.userData.sp && o.userData.sp.mesh && o.userData.sp.mesh.parent ? o.userData.sp : null;
+      const Q = sp ? new THREE.Matrix4().copy(sp.mesh.parent.matrixWorld).invert().multiply(v.body.matrixWorld) : null;
+      this.M.push({ o, g, M, Mi, p0, off: new Float32Array(n * 3), reg: new Uint8Array(n), chg: new Uint8Array(n), light, paint: L.paint && L.paint.test(nm), dirty: false, sp, Q });
     });
     // regiões (coordenadas da carroceria: x para a direita, y para cima, z para a frente)
     const b = this.box = box, cz = (b.min.z + b.max.z) / 2, hl = (b.max.z - b.min.z) / 2, hw = Math.max(-b.min.x, b.max.x), H = b.max.y - b.min.y;
@@ -52,7 +57,8 @@ export class CarDamage {
       for (let k = 0; k < nb; k++) if (!top[k]) top[k] = top[k - 1] || 0.8;
       this.car.prof = { z0: b.min.z, dz, top, max: b.max.y }; }
     // onde ficam as rodas (para desalinhar na batida)
-    this.wheels = v.pivots.map(p => ({ p, x: p.steer.position.x, z: p.steer.position.z }));
+    this.wheels = v.pivots.map(p => ((p.ox = p.oz = p.toe = p.bend = 0), { p, x: p.steer.position.x, z: p.steer.position.z, R: this.car.s.wheelR || 0.34 }));
+    this.ft = 0; this.cut = [0, 0, 0, 0];   // ft: convergência média da frente (render); cut: quanto a caixa de colisão encolheu (frente, trás, esq., dir.)
     this.car.onHit = (px, py, nx, ny, vn, shape) => this.hit(px, py, nx, ny, vn, shape);
     // capotando (capota.js): ponto e normal no carro da física (x frente, y esquerda, z cima, do centro de massa) → carroceria
     const hcg = this.car.s.h;
@@ -78,17 +84,51 @@ export class CarDamage {
     // capô levantando, parachoque pendurado balançando (só os vértices da peça)
     if (this.hood > this.hoodT) { this.hoodT = Math.min(this.hood, this.hoodT + dt * 2.5); this.writeR(HOOD); }
     if (this.hang) { const g = this.hang; g.ph += dt * (4 + c.speed * 0.3); g.cur = g.a + Math.sin(g.ph) * Math.min(0.08, c.speed * 0.004); this.writeR(g.r); }
-    // mecânica: força do motor e vapor do radiador
-    c.pw = 1 - Math.min(0.6, Math.max(0, this.front - 0.12) * 1.3);
-    if (this.front > 0.28 && this.smoke && !c.tb) {   // vapor do radiador: sai por cima do capô, fino e claro, e sobe
-      this.st -= dt;
-      if (this.st <= 0) {
-        this.st = 0.11 / Math.min(1, this.front); const ch = Math.cos(c.h), sh = Math.sin(c.h), f = this.cz + this.hl * 0.6, sd = (Math.random() - 0.5) * this.hw;
-        this.smoke.gzNow = c.gh ? (c.gh[0] + c.gh[1]) / 2 : c.z || 0;
-        this.smoke.spawn(c.x + ch * f + sd * sh, c.y + sh * f - sd * ch, this.H * 0.72 + 0.15, c.vx * 0.7 + (Math.random() - 0.5) * 0.6, c.vy * 0.7 + (Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.6, 0.55 + Math.random() * 0.35, 0.3, 1, false, true);
-      }
-    }
+    this.mech(dt);
     return wrote;
+  }
+
+  // mecânica por componente: só estraga o que a batida alcançou de verdade
+  //  radiador (logo atrás do parachoque) → vaza água → a temperatura sobe → o motor perde força e, fervendo, se estraga
+  //  motor (na frente; no 911 atrás) → perde força direto se o amassado chegar nele
+  mech(dt) {
+    const c = this.car, S = c.s, sp = Math.hypot(c.vx, c.vy);
+    // vazamento: furo pequeno pinga devagar (minutos); radiador estourado esvazia em ~20 s
+    const leak = this.rad > 0 ? 0.004 + 0.05 * this.rad * this.rad : 0;
+    this.cool = Math.max(0, this.cool - leak * dt);
+    // calor do motor (carga) contra o que o radiador tira (vento + água que sobrou + estado do radiador); termostato em ~88 °C
+    const load = Math.min(1, (c.thr || 0) * (0.35 + 0.65 * Math.min(1, (c.rpm || 1000) / (S.rpmHi || 7000))));
+    const heat = 0.3 + 0.7 * load + this.eng * 0.4;
+    const air = 0.3 + 0.7 * Math.min(1, sp / 22), cap = air * ((1 - 0.72 * this.rad) * sst(0.12, 0.55, this.cool) + 0.12);   // (+ o bloco, que esfria um pouco sozinho)
+    let T = c.water;
+    T += (heat * 3 - cap * 3 * Math.max(0, T - 85) / 6) * dt;
+    c.water = T = Math.min(135, Math.max(20, T));
+    // fervendo sem água: o motor vai se estragando (permanente)
+    if (T > 124) this.eng = Math.min(Math.max(this.eng, 0.45), this.eng + dt * 0.025 * (T - 120) / 10);   // (fervendo estraga até um limite: ainda anda)
+    // força que sobrou: motor batido/fervido + proteção de superaquecimento (corta força acima de ~112 °C)
+    const hot = Math.min(0.4, Math.max(0, (T - 112) / 45));
+    c.pw = (1 - 0.6 * this.eng) * (1 - hot);
+    // avisos no painel do jogo (main.js mostra c.dmgMsg), cada um uma vez
+    this.msgT -= dt;
+    const say = (bit, t) => { if (!(this.said & bit) && this.msgT <= 0) { this.said |= bit; c.dmgMsg = t; this.msgT = 2.5; } };
+    if (this.rad > 0.55) say(1, 'RADIADOR ESTOUROU'); else if (this.rad > 0) say(2, 'RADIADOR FUROU · VAZANDO ÁGUA');
+    if (T > 112) say(4, 'MOTOR SUPERAQUECENDO');
+    if (this.eng > 0.35) say(8, 'MOTOR DANIFICADO');
+    // vapor: só com radiador furado (água quente saindo) ou fervendo; sem água não tem mais vapor, só um fio de fumaça
+    if (!this.smoke || c.tb) return;
+    const spray = this.rad > 0 && this.cool > 0.02 ? Math.min(1, leak * 30) * sst(55, 85, T) : 0;
+    const boil = T > 114 && this.cool > 0.02 ? Math.min(1, (T - 114) / 10) : 0;
+    const burn = this.cool <= 0.02 && T > 118 ? 0.35 : 0;
+    const rate = Math.max(spray, boil, burn); if (rate < 0.03) return;
+    this.st -= dt;
+    if (this.st > 0) return;
+    this.st = 0.1 / rate;
+    const ch = Math.cos(c.h), sh = Math.sin(c.h), f = this.rearEng && burn ? this.cz - this.hl * 0.6 : this.cz + this.hl * (spray > boil ? 0.75 : 0.55), sd = (Math.random() - 0.5) * this.hw * 1.1;
+    this.smoke.gzNow = c.gh ? (c.gh[0] + c.gh[1]) / 2 : c.z || 0;
+    // jato do radiador sai baixo pela grade e sobe; fervendo sai pela fresta do capô
+    const z0 = spray > boil ? this.H * 0.45 : this.H * 0.72 + 0.12;
+    this.smoke.spawn(c.x + ch * f + sd * sh, c.y + sh * f - sd * ch, z0, c.vx * 0.7 + ch * (spray > boil ? 1.2 : 0) + (Math.random() - 0.5) * 0.6, c.vy * 0.7 + sh * (spray > boil ? 1.2 : 0) + (Math.random() - 0.5) * 0.6,
+      0.9 + Math.random() * 0.6, 0.5 + Math.random() * 0.3 + 0.2 * rate, burn ? 0.5 : 0.3, burn ? 0.15 : 1, burn ? 0.25 : 0, !burn);
   }
 
   // física → carroceria
@@ -112,20 +152,57 @@ export class CarDamage {
     // quanto cada peça sente a batida
     const near = (px, pz, r) => Math.max(0, 1 - Math.hypot(bx - px, bz - pz) / r);
     const fz = this.cz + this.hl, rz = this.cz - this.hl;
-    this.hp[BF] += near(0, fz, this.hw * 1.4) * (vn - 2) / 9;
-    this.hp[BR] += near(0, rz, this.hw * 1.4) * (vn - 2) / 9;
-    this.hp[ML] += near(-this.hw, this.cz + this.hl * 0.25, 1.1) * (vn - 1.5) / 4;
-    this.hp[MR] += near(this.hw, this.cz + this.hl * 0.25, 1.1) * (vn - 1.5) / 4;
-    for (const [r, sx, sz] of [[LFL, -1, 1], [LFR, 1, 1], [LRL, -1, -1], [LRR, 1, -1]]) this.hp[r] += near(sx * this.hw * 0.7, sz > 0 ? fz : rz, 1.0) * (vn - 3) / 4;
-    if (zn0 > 0.5) { this.front += d * Math.max(0, nz) * 0.9; if (this.front > 0.3) this.hood = Math.min(0.32, (this.front - 0.25) * 0.9); }
-    if (zn0 < -0.5) this.rear += d * Math.max(0, -nz);
-    // roda batida entorta: o carro puxa para o lado
+    this.hp[BF] += near(0, fz, this.hw * 1.4) * Math.max(0, vn - 3) / 10;
+    this.hp[BR] += near(0, rz, this.hw * 1.4) * Math.max(0, vn - 3) / 10;
+    this.hp[ML] += near(-this.hw, this.cz + this.hl * 0.25, 1.1) * Math.max(0, vn - 2.5) / 5;
+    this.hp[MR] += near(this.hw, this.cz + this.hl * 0.25, 1.1) * Math.max(0, vn - 2.5) / 5;
+    for (const [r, sx, sz] of [[LFL, -1, 1], [LFR, 1, 1], [LRL, -1, -1], [LRR, 1, -1]]) this.hp[r] += near(sx * this.hw * 0.7, sz > 0 ? fz : rz, 1.0) * Math.max(0, vn - 3.5) / 4.5;
+    // até onde a batida chegou dentro do carro, medido na forma original: >0 = passou daquele ponto tantos metros
+    const reach = (px, py, pz) => {
+      const ex = px - bx, ey = py - by, ez = pz - bz, en = ex * nx + ey * ny + ez * nz, s = en + d; if (s <= 0) return 0;
+      const tx = ex - nx * en, tz = ez - nz * en, rh = flat ? Math.hypot(tx, tz) : Math.hypot(tx, ey - ny * en, tz);
+      return rh < Rh + d ? s : rh < Rh + d + 0.3 ? s * (1 - (rh - Rh - d) / 0.3) : 0;
+    };
+    const yr = this.y0 + Math.min(0.42, this.H * 0.32), xs = [-0.42, 0, 0.42].map(x => x * Math.min(1, this.hw / 0.9));
+    const rch = (z, y, k = 1) => Math.max(...xs.map(x => reach(x * k, y, z)));
+    // parachoque + travessa absorvem ~24 cm antes do radiador; furo pequeno a partir daí, estourado com +12 cm
+    this.crF = Math.max(this.crF, rch(fz, yr));
+    this.radS = Math.max(this.radS, rch(fz - 0.24, yr));
+    this.rad = Math.min(1, this.radS / 0.12);
+    // motor: ~50 cm para dentro (no 911, atrás)
+    this.engS = Math.max(this.engS, this.rearEng ? rch(rz + 0.45, yr + 0.1, 0.7) : rch(fz - 0.5, yr + 0.1, 0.7));
+    this.eng = Math.max(this.eng, Math.min(0.85, this.engS / 0.18));
+    // capô: a frente afundando mais de ~25 cm dobra o capô e a trava solta
+    if (this.crF > 0.25) this.hood = Math.min(0.32, (this.crF - 0.2) * 0.9);
+    // rodas: se a batida passou do pneu (caixa de roda), a roda vai junto: a suspensão é empurrada e a roda sai do lugar
+    // (fica dentro da carroceria amassada em vez de flutuar). Roda empurrada para trás/frente vira a direção daquele
+    // lado (o carro puxa); empurrada para dentro, a cambagem fecha (o topo entra). Mais de ~18 cm: suspensão quebrada.
+    let wm = false;
     for (const w of this.wheels) {
-      const k = Math.max(0, 1 - Math.hypot(bx - w.x, bz - w.z) / 0.9); if (k <= 0 || vn < 6) continue;
-      const a = Math.min(0.05, k * (vn - 6) * 0.006) * (Math.random() < 0.5 ? -1 : 1);
-      w.p.toe = (w.p.toe || 0) + a; w.p.bend = Math.max(-0.12, Math.min(0.12, (w.p.bend || 0) + a * 1.6 * Math.sign(w.x)));
-      this.car.toe = Math.max(-0.05, Math.min(0.05, this.car.toe + a * (w.p.front ? 0.5 : 0.25)));
+      const p = w.p, ext = w.R * Math.abs(nz) + 0.12 * Math.abs(nx);
+      const sw = reach(w.x + nx * ext, yr, w.z + nz * ext) - 0.04; if (sw <= 0) continue;
+      const cur = -(p.ox * nx + p.oz * nz), push = Math.min(0.36, sw * 0.9); if (push <= cur) continue;
+      const ox0 = p.ox; p.ox -= nx * (push - cur); p.oz -= nz * (push - cur);
+      const l = Math.hypot(p.ox, p.oz); if (l > 0.36) { p.ox *= 0.36 / l; p.oz *= 0.36 / l; }
+      // (de lado: pancada à frente do centro da roda vira a ponta dela para dentro, atrás vira para fora)
+      p.tl = Math.max(-0.1, Math.min(0.1, (p.tl || 0) - (p.ox - ox0) * 0.35 * Math.max(-1, Math.min(1, (bz - w.z) / w.R))));
+      p.toe = Math.max(-0.12, Math.min(0.12, p.oz * 0.25 * Math.sign(w.x) + p.tl));   // (+ aponta para a esquerda)
+      p.bend = Math.max(-0.25, Math.min(0.25, -p.ox * 0.7));
+      wm = true;
     }
+    if (wm) {
+      const F = this.wheels.filter(w => w.p.front), Rr = this.wheels.filter(w => !w.p.front), avg = (L, f) => L.length ? L.reduce((a, w) => a + f(w), 0) / L.length : 0;
+      this.ft = avg(F, w => w.p.toe);
+      this.car.toe = Math.max(-0.07, Math.min(0.07, this.ft - 0.6 * avg(Rr, w => w.p.toe)));
+      const brk = w => Math.hypot(w.p.ox, w.p.oz) > 0.18 ? 1 : 0;
+      this.car.dgF = 1 - 0.22 * F.reduce((a, w) => a + brk(w), 0); this.car.dgR = 1 - 0.22 * Rr.reduce((a, w) => a + brk(w), 0);
+    }
+    // caixa de colisão: a face amassada encolhe (média da face, para um canto batido não cortar a frente toda)
+    { const mean = (f, A) => A.reduce((a, q) => a + f(q), 0) / A.length, zs = [-0.45, 0, 0.45].map(k => this.cz + k * this.hl);
+      const cf = mean(x => reach(x, yr, fz), xs), cr = mean(x => reach(x, yr, rz), xs), cl = mean(z => reach(-this.hw, yr, z), zs), cR = mean(z => reach(this.hw, yr, z), zs);
+      const K = this.cut, c = this.car;
+      K[0] = Math.max(K[0], Math.min(0.5, cf * 0.8)); K[1] = Math.max(K[1], Math.min(0.5, cr * 0.8)); K[2] = Math.max(K[2], Math.min(0.25, cl * 0.8)); K[3] = Math.max(K[3], Math.min(0.25, cR * 0.8));
+      if (c.crush) c.crush.splice(0, 4, ...K); }
     // amassa: a superfície do que bateu entra d metros; o que passa dela é empurrado de volta (com a forma do objeto)
     const soft = this.kind === 'plastico' ? 0.6 : 0.3;
     for (const m of this.M) {
@@ -174,8 +251,9 @@ export class CarDamage {
   writeR(r) {
     for (const m of this.M) {
       const L = (m.lst || (m.lst = {}))[r] || (m.lst[r] = m.reg.reduce((a, q, i) => (q === r && a.push(i), a), [])); if (!L.length) continue;
-      const pa = m.g.attributes.position; for (const i of L) { if (m.reg[i] !== r) continue; this.pos(m, i, V).applyMatrix4(m.Mi); pa.setXYZ(i, V.x, V.y, V.z); }
-      pa.needsUpdate = true;
+      const pa = m.g.attributes.position, sa = m.sp && m.sp.mesh.geometry.attributes.position;
+      for (const i of L) { if (m.reg[i] !== r) continue; this.pos(m, i, V); if (sa) { V2.copy(V).applyMatrix4(m.Q); sa.setXYZ(m.sp.vo + i, V2.x, V2.y, V2.z); } V.applyMatrix4(m.Mi); pa.setXYZ(i, V.x, V.y, V.z); }
+      pa.needsUpdate = true; if (sa) sa.needsUpdate = true;
     }
   }
 
@@ -195,8 +273,9 @@ export class CarDamage {
   // grava só os vértices que mexeram nesta batida e refaz a normal só deles (o resto mantém as quinas do modelo)
   write(m) {
     const pa = m.g.attributes.position, P = pa.array, ch = m.chg, n = m.reg.length, nn = m.g.attributes.normal;
-    for (let i = 0; i < n; i++) if (ch[i]) { this.pos(m, i, V).applyMatrix4(m.Mi); pa.setXYZ(i, V.x, V.y, V.z); }
-    pa.needsUpdate = true;
+    const sa = m.sp && m.sp.mesh.geometry.attributes.position;
+    for (let i = 0; i < n; i++) if (ch[i]) { this.pos(m, i, V); if (sa) { V2.copy(V).applyMatrix4(m.Q); sa.setXYZ(m.sp.vo + i, V2.x, V2.y, V2.z); } V.applyMatrix4(m.Mi); pa.setXYZ(i, V.x, V.y, V.z); }
+    pa.needsUpdate = true; if (sa) sa.needsUpdate = true;
     if (nn) {
       const A = m.acc || (m.acc = new Float32Array(n * 3)), I = m.g.index.array, na = nn.array;
       for (let i = 0; i < n; i++) if (ch[i]) A[i * 3] = A[i * 3 + 1] = A[i * 3 + 2] = 0;
@@ -240,6 +319,12 @@ export class CarDamage {
       });
       for (const t of sel) { a[t + 1] = a[t]; a[t + 2] = a[t]; }   // some do carro (triângulo sem área)
       ix.needsUpdate = true;
+      if (m.sp) {   // e da sombra: some todo triângulo da sombra que usa um vértice da peça
+        const sg = m.sp.mesh.geometry, si = sg.index, sa = si.array, mk = new Uint8Array(sg.attributes.position.count);
+        for (let i = 0; i < m.reg.length; i++) if (m.reg[i] === r) mk[m.sp.vo + i] = 1;
+        for (let t = 0; t < sa.length; t += 3) if (mk[sa[t]] | mk[sa[t + 1]] | mk[sa[t + 2]]) { sa[t + 1] = sa[t]; sa[t + 2] = sa[t]; }
+        si.needsUpdate = true;
+      }
       for (let i = 0; i < m.reg.length; i++) if (m.reg[i] === r) m.reg[i] = GONE;
     }
     // farol/lanterna quebrado: apaga aquele lado

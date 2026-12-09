@@ -1,6 +1,6 @@
 // PILOTAR — frota em 3D: carrega os 10 carros comuns, desenha o trânsito em lotes e monta o carro da garagem.
 import * as THREE from 'three';
-import { FROTA, FIDX } from './frota.js?v=5.0';
+import { FROTA, FIDX } from './frota.js?v=5.1';
 
 // ---------------------------------------------------------------- carregar
 // pintura: o atlas tem a lata em cinza e a máscara (onde é pintura) no canal R do mapa de rugosidade; a cor vem da
@@ -79,7 +79,14 @@ export function heroModel(F, id) {
 const glowTex = (() => { let t = null; return () => {
   if (t) return t;
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.12, 'rgba(255,255,255,.7)'); g.addColorStop(0.35, 'rgba(255,255,255,.12)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}; })();
+// luz da lanterna caindo no asfalto atrás do carro (mancha larga e macia, sem centro marcado)
+const poolTex = (() => { let t = null; return () => {
+  if (t) return t;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(0.45, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 64, 64); t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }; })();
 // facho do farol no asfalto (à noite): mancha alongada à frente do carro, mais forte perto
@@ -127,6 +134,8 @@ export class FleetView {
     if (night) {
       this.beam = new THREE.InstancedMesh(pg, new THREE.MeshBasicMaterial({ map: beamTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), max);
       this.beam.frustumCulled = false; this.beam.count = 0; this.beam.renderOrder = 2; this.beam.setColorAt(0, _c.set(0)); scene.add(this.beam);
+      this.pool = new THREE.InstancedMesh(pg, new THREE.MeshBasicMaterial({ map: poolTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), max);
+      this.pool.frustumCulled = false; this.pool.count = 0; this.pool.renderOrder = 2; this.pool.setColorAt(0, _c.set(0)); scene.add(this.pool);
     }
     if (blob) {
       this.blob = new THREE.InstancedMesh(pg, new THREE.MeshBasicMaterial({ alphaMap: blob, transparent: true, depthWrite: false, color: 0x000000, opacity: night ? 0.55 : 0.75, polygonOffset: true, polygonOffsetFactor: -3 }), max);
@@ -134,11 +143,11 @@ export class FleetView {
     }
     this.cols = new Map(); this.t = 0; this.ox = 0;
   }
-  dispose() { for (const o of [this.body, this.wheels, this.lens, this.glow, this.blob, this.beam]) if (o) { this.scene.remove(o); o.dispose && o.dispose(); } }
+  dispose() { for (const o of [this.body, this.wheels, this.lens, this.glow, this.blob, this.beam, this.pool]) if (o) { this.scene.remove(o); o.dispose && o.dispose(); } }
   // list: carros do trânsito; (cx, cy): centro da vista; R: raio
   // ox: origem deslocada em x (a rodovia sem fim anda a origem junto com a câmera)
   update(list, cx, cy, R, dt, ox = 0) {
-    if (ox !== this.ox) { this.ox = ox; for (const o of [this.body, this.wheels, this.lens, this.glow, this.blob, this.beam]) if (o) o.position.x = ox; }
+    if (ox !== this.ox) { this.ox = ox; for (const o of [this.body, this.wheels, this.lens, this.glow, this.blob, this.beam, this.pool]) if (o) o.position.x = ox; }
     this.t += dt; const F = this.F, night = this.night, blink = (this.t % 0.76) < 0.4;
     let n = 0, nw = 0, nl = 0, ng = 0;
     const B = this.body, W = this.wheels, L = this.lens, G = this.glow, R2 = R * R;
@@ -163,23 +172,29 @@ export class FleetView {
       // lentes: farol (aceso à noite; LED também de dia), lanterna (à noite e mais forte no freio), setas piscando
       // (estacionado: desligado, tudo apagado; só o pisca-alerta do alarme)
       const hl = C.def.hl, H = HLC[hl], on = !a.park, lit = night && on, brk = on ? a.brk || 0 : 0, sl = a.haz || a.sig === -1, sr = a.haz || a.sig === 1;
-      const lv = { farol: lit ? 2.2 : hl === 'led' && on ? 1.5 : 0.8, lanterna: brk > 0.2 ? 3.2 : lit ? 1.7 : 0.75, setaE: sl && blink ? 3.4 : 0.9, setaD: sr && blink ? 3.4 : 0.9 };
+      // (a lente acesa passa do branco: o bloom faz o brilho com o formato da própria lanterna, sem bola por cima)
+      const lv = { farol: lit ? 4 : hl === 'led' && on ? 1.8 : 0.8, lanterna: brk > 0.2 ? 5 : lit ? 2.4 : 0.75, setaE: sl && blink ? 4.5 : 0.9, setaD: sr && blink ? 4.5 : 0.9 };
       for (const k in C.lens) {
         const id = C.lens[k], v = lv[k];
         if (L.sgeo[nl] !== id) { L.setGeometryIdAt(nl, id); L.sgeo[nl] = id; }
         L.setMatrixAt(nl, _m); L.setVisibleAt(nl, true);
         if (k === 'farol') L.setColorAt(nl, _c.setRGB(v * H[0], v * H[1], v * H[2])); else L.setColorAt(nl, _c.setRGB(v, v, v)); nl++;
       }
-      // brilhos (vistos de cima): freio/lanterna, setas e faróis
+      // brilho: só um núcleo pequeno colado na lente (o halo vem do bloom); a luz que sai vai para o chão (facho e poça)
       const Lt = C.lights;
-      if (brk > 0.2 || lit) for (const p of Lt.lanterna) glow(p[0], p[1] + 0.05, p[2] - 0.08, brk > 0.2 ? 0.9 : 0.55, brk > 0.2 ? 1.6 : 0.5, 0.04, 0.02);
-      if (a.rev && on) for (const p of Lt.re) glow(p[0], p[1] + 0.05, p[2] - 0.08, 0.7, 0.9, 0.9, 0.85);
+      if (brk > 0.2 || lit) for (const p of Lt.lanterna) glow(p[0], p[1] + 0.02, p[2] - 0.04, brk > 0.2 ? 0.5 : 0.3, brk > 0.2 ? 1.7 : 0.45, brk > 0.2 ? 0.06 : 0.03, 0.02);
+      if (a.rev && on) for (const p of Lt.re) glow(p[0], p[1] + 0.02, p[2] - 0.04, 0.3, 0.7, 0.7, 0.68);
       if ((sl || sr) && blink) {
         const fr = Lt.setaF.length ? Lt.setaF : Lt.farol.map(p => [p[0] * 1.1, p[1] - 0.05, p[2] - 0.05]), bk = Lt.setaT.length ? Lt.setaT : Lt.lanterna;
-        for (const p of fr.concat(bk)) if ((p[0] > 0 && sl) || (p[0] < 0 && sr)) glow(p[0], p[1] + 0.05, p[2] + Math.sign(p[2]) * 0.08, 0.8, 1.7, 0.75, 0.08);
+        for (const p of fr.concat(bk)) if ((p[0] > 0 && sl) || (p[0] < 0 && sr)) glow(p[0], p[1] + 0.02, p[2] + Math.sign(p[2]) * 0.04, 0.34, 1.1, 0.5, 0.05);
+      }
+      if (this.pool) {   // vermelho das lanternas no asfalto, logo atrás (forte no freio)
+        const k = !on ? 0 : brk > 0.2 ? 0.7 : lit ? 0.22 : 0;
+        if (k > 0) { _w.compose(_v.set(0, 0.06, C.min[2] - 0.55), _qs.identity(), _p.set(C.size[0] * 1.5, 1, 2.2)).premultiply(_m); this.pool.setMatrixAt(n, _w); this.pool.setColorAt(n, _c.setRGB(k, k * 0.05, k * 0.025)); }
+        else this.pool.setMatrixAt(n, _w.makeScale(0, 0, 0));
       }
       if (lit) {
-        for (const p of Lt.farol) glow(p[0], p[1] + 0.05, p[2] + 0.12, 1.1, 1.2 * H[0], 1.2 * H[1], 1.2 * H[2]);
+        for (const p of Lt.farol) glow(p[0], p[1] + 0.02, p[2] + 0.05, 0.36, 0.55 * H[0], 0.55 * H[1], 0.55 * H[2]);
         if (this.beam) {   // facho no chão (halógeno amarelado e mais curto; LED e xenônio brancos e mais longos)
           const Lb = hl === 'halogen' ? 11 : 14, k = hl === 'halogen' ? 0.26 : 0.3, zf = C.max[2];
           _w.compose(_v.set(0, 0.07, zf + Lb / 2 - 0.4), _qs.identity(), _p.set(C.size[0] * 2.2, 1, Lb)).premultiply(_m);
@@ -196,6 +211,7 @@ export class FleetView {
     G.count = ng; G.instanceMatrix.needsUpdate = true; if (G.instanceColor) G.instanceColor.needsUpdate = true;
     if (this.blob) { this.blob.count = n; this.blob.instanceMatrix.needsUpdate = true; }
     if (this.beam) { this.beam.count = n; this.beam.instanceMatrix.needsUpdate = true; this.beam.instanceColor.needsUpdate = true; }
+    if (this.pool) { this.pool.count = n; this.pool.instanceMatrix.needsUpdate = true; this.pool.instanceColor.needsUpdate = true; }
     return n;
   }
 }

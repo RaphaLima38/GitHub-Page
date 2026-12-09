@@ -1,15 +1,15 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=5.0';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=5.0';
-import { World, LADDER } from './render.js?v=5.0';
-import { Snd } from './audio.js?v=5.0';
-import { CARS, carById } from './cars.js?v=5.0';
-import { GRIP, coastY, riverX } from './cidade.js?v=5.0';
-import { Net } from './net.js?v=5.0';
-import { Painel } from './painel.js?v=5.0';
-import { FINISH } from './gfx.js?v=5.0';
-import { CREDIT as FLEET_CREDIT } from './frota.js?v=5.0';
-import { knock, unflip } from './capota.js?v=5.0';
-const VER = '5.0';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=5.1';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=5.1';
+import { World, LADDER } from './render.js?v=5.1';
+import { Snd } from './audio.js?v=5.1';
+import { CARS, carById } from './cars.js?v=5.1';
+import { GRIP, coastY, riverX } from './cidade.js?v=5.1';
+import { Net } from './net.js?v=5.1';
+import { Painel } from './painel.js?v=5.1';
+import { FINISH } from './gfx.js?v=5.1';
+import { CREDIT as FLEET_CREDIT } from './frota.js?v=5.1';
+import { knock, unflip } from './capota.js?v=5.1';
+const VER = '5.1';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -276,7 +276,7 @@ function wallSegs(c, walls, sc) {
 }
 // carro (caixa orientada) contra caixa orientada: eixo de menor sobreposição (SAT)
 function boxHit(c, o, sc, ovx, ovy) {
-  const co = Math.cos(c.h), si = Math.sin(c.h), hl = c.s.hl, hw = c.s.hw, dx = o.x - c.x, dy = o.y - c.y;
+  const co = Math.cos(c.h), si = Math.sin(c.h), B = c.box(), hl = B.hl, hw = B.hw, dx = o.x - B.cx, dy = o.y - B.cy;
   let min = 1e9, nx = 0, ny = 0, mine = false;
   const test = (ux, uy, own) => {
     const ra = hl * Math.abs(co * ux + si * uy) + hw * Math.abs(-si * ux + co * uy), rb = o.hx * Math.abs(o.c * ux + o.s * uy) + o.hy * Math.abs(-o.s * ux + o.c * uy);
@@ -293,13 +293,13 @@ function boxHit(c, o, sc, ovx, ovy) {
   return hitWall(c, px, py, nx, ny, min, sc, ovx, ovy, ovx || ovy || o.car ? 'car' : 'wall');
 }
 function circleHit(c, o, sc) {
-  const co = Math.cos(c.h), si = Math.sin(c.h), hl = c.s.hl, hw = c.s.hw, dx = o.x - c.x, dy = o.y - c.y;
+  const co = Math.cos(c.h), si = Math.sin(c.h), B = c.box(), hl = B.hl, hw = B.hw, dx = o.x - B.cx, dy = o.y - B.cy;
   const lx = dx * co + dy * si, ly = -dx * si + dy * co, qx = clamp(lx, -hl, hl), qy = clamp(ly, -hw, hw), ex = lx - qx, ey = ly - qy, d2 = ex * ex + ey * ey;
   if (d2 > o.r * o.r) return;
   let nlx, nly, pen, plx = qx, ply = qy;
   if (d2 > 1e-6) { const d = Math.sqrt(d2); nlx = ex / d; nly = ey / d; pen = o.r - d; }
   else { const fx = hl - Math.abs(lx), fy = hw - Math.abs(ly); if (fx < fy) { nlx = Math.sign(lx) || 1; nly = 0; pen = fx + o.r; plx = nlx * hl; } else { nlx = 0; nly = Math.sign(ly) || 1; pen = fy + o.r; ply = nly * hw; } }
-  const px = c.x + plx * co - ply * si, py = c.y + plx * si + ply * co, nx = nlx * co - nly * si, ny = nlx * si + nly * co;
+  const px = B.cx + plx * co - ply * si, py = B.cy + plx * si + ply * co, nx = nlx * co - nly * si, ny = nlx * si + nly * co;
   if (o.brk) { const [vx, vy] = c.pointVel(px, py); if (smash(c, o, px, py, nx, ny, vx * nx + vy * ny, sc)) return; }
   hitWall(c, px, py, nx, ny, pen, sc, 0, 0, o.r < 0.6 ? 'pole' : 'wall');
 }
@@ -401,7 +401,7 @@ function setupTraffic(T, menu) {
 // onlyA (online): cada aparelho resolve só o próprio carro; o outro lado faz o espelho
 function carCar(a, b, onlyA, who) {
   if (Math.hypot(a.x - b.x, a.y - b.y) > 6) return;
-  const box = c => { const co = Math.cos(c.h), si = Math.sin(c.h), { hl, hw } = c.s; return { ax: [[co, si], [-si, co]], pts: [[hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw]].map(([p, q]) => [c.x + p * co - q * si, c.y + p * si + q * co]) }; };
+  const box = c => { const co = Math.cos(c.h), si = Math.sin(c.h), B = c.box ? c.box() : { cx: c.x, cy: c.y, hl: c.s.hl, hw: c.s.hw }, hl = B.hl, hw = B.hw; return { ax: [[co, si], [-si, co]], pts: [[hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw]].map(([p, q]) => [B.cx + p * co - q * si, B.cy + p * si + q * co]) }; };
   const A = box(a), B = box(b); let min = 1e9, n = null;
   for (const ax of [...A.ax, ...B.ax]) {
     const pa = A.pts.map(p => p[0] * ax[0] + p[1] * ax[1]), pb = B.pts.map(p => p[0] * ax[0] + p[1] * ax[1]);
@@ -475,6 +475,7 @@ function update(dt) {
   cs.forEach((c, i) => {
     if (i >= nl) { if (rem) tireFx(c, dt, false); return; }
     const sc = state.scores[i];
+    if (c.dmgMsg) { msg((nl > 1 ? `J${i + 1} · ` : '') + c.dmgMsg, 2.2); c.dmgMsg = null; }   // radiador, motor (dano.js)
     if (c.tb) tumbleFx(c, i, sc, dt);
     else if (state.phase === 'race' && !c.done) sc.update(c, dt);
     if (!T.arena && !T.city) laps(c, dt);
@@ -1262,7 +1263,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 5.0.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 5.1.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('flip').onclick = flipNow; $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1295,6 +1296,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   adminSync(); buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v5.0');
+  console.info('PILOTAR v5.1');
   requestAnimationFrame(frame);
 })();
