@@ -219,25 +219,25 @@ body.mobile #msg{font-size:24px}body.mobile #flip small{display:none}body.mobile
 <body>
 <canvas id="game"></canvas>
 
-<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 5.0</div></div>
+<div id="loading"><h1>PILO<span>TAR</span></h1><div class="bar"><div id="loadBar"></div></div><div class="tag">Preparando a garagem…</div><div class="tag mono" style="color:var(--amber)">versão 5.1</div></div>
 
 <div id="menu" class="hidden" data-scr="title">
   <section class="scr" id="scrTitle">
     <h1 class="logo">PILO<span>TAR</span></h1>
     <div class="sub">drift e pista com vista de cima</div>
     <div class="press" id="press">PRESSIONE ENTER</div>
-    <span class="ver mono">v5.0</span>
+    <span class="ver mono">v5.1</span>
   </section>
 
   <section class="scr" id="scrMain">
-    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v5.0</span></div>
+    <div class="brand"><h1 class="logo">PILO<span>TAR</span></h1><span class="ver mono" title="Versão do jogo">v5.1</span></div>
     <nav class="mainNav">
       <button data-go="play"><b>JOGAR</b><small id="mainPlay">modo e pista</small></button>
       <button data-go="garage"><b>GARAGEM</b><small id="mainCar"></small></button>
       <button data-go="options"><b>OPÇÕES</b><small>som, música, gráficos e controles</small></button>
       <button data-go="credits"><b>CRÉDITOS</b><small>modelos, trilha e licenças</small></button>
     </nav>
-    <div class="news">Novo na v5.0: dá para capotar! Pancada forte de lado (muro de lado acima de uns 60 km/h, ou outro carro te acertando em cheio) levanta o carro: ele tomba, rola e pode parar de lado ou de cabeça para baixo, com o teto amassando no chão e faísca da lata raspando no asfalto. Virou? Aparece o botão DESVIRAR (tecla V, ou Y no controle). Também: carros estacionados de farol apagado, destroços não grudam mais no carro (o poste escorrega do teto), hitbox mais justa de postes, árvores e bancos, batida forte amassa em vez de quicar, cacos de vidro quando quebra farol e vapor do motor sem pontinhos pretos. Na v4.9: a cidade quebra e os carros amassam — postes, semáforos, placas, árvores e bancos viram destroços, e a lataria amassa e solta peças.</div>
+    <div class="news">Novo na v5.1: o carro estraga por peça. A batida só fura o radiador se chegar nele (uns 35 km/h de frente num muro): aí vaza água, sai vapor pela grade, o ponteiro da ÁGUA sobe e, fervendo, o motor perde força (andando manso ele esfria e dá para seguir). Batida forte que alcança o motor também tira força; batidinha não estraga nada. As rodas acompanham o amassado (a roda entra junto com o para-lama, a cambagem fecha e o carro puxa para o lado; suspensão quebrada perde aderência) e a caixa de batida encolhe com a lataria amassada. Também: sem manchas pretas na fumaça (vinham de pixels inválidos na lataria amassada), a sombra amassa junto com o carro e os faróis e lanternas do trânsito acendem na própria lente, sem as bolas de luz. Na v5.0: capotamento com o botão DESVIRAR.</div>
     <div class="news warn hidden" id="gpuWarn">O navegador está desenhando o jogo pelo processador, sem usar a placa de vídeo, por isso fica lento. Ative a aceleração: no Chrome ou Edge, Configurações › Sistema › “Usar aceleração de gráficos quando disponível”, e reinicie o navegador. Em PCs de faculdade ou empresa isso às vezes vem bloqueado.</div>
     <div class="foot"><span id="dataInfo"></span><a href="https://github.com/RaphaLima38">voltar ao perfil</a></div>
   </section>
@@ -404,6 +404,6 @@ body.mobile #msg{font-size:24px}body.mobile #flip small{display:none}body.mobile
 </div>
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="js/main.js?v=5.0"></script>
+<script type="module" src="js/main.js?v=5.1"></script>
 </body>
 </html>

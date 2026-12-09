@@ -275,7 +275,8 @@ export class Painel {
     const psi = S.turbo ? (c.boost || 0) * PSI : this.id === 'demon' ? 21.3 * Math.pow(clamp(c.thr || 0, 0, 1), 0.8) * sm(900, 4500, c.rpm) : 0;
     s.psi += (psi - s.psi) * Math.min(1, dt * 8);
     s.f = clamp(c.rpm / S.rpmHi, 0, 1);
-    s.odo = (s.odo || 0) + c.speed * dt / 1000; s.cool += (92 - s.cool) * dt * 0.02 * (1 + (c.thr || 0)); s.fuel = Math.max(0.05, s.fuel - dt * (0.00002 + 0.00012 * (c.thr || 0)));
+    s.odo = (s.odo || 0) + c.speed * dt / 1000; s.cool = c.water != null ? s.cool + (c.water - s.cool) * Math.min(1, dt * 2) : s.cool + (92 - s.cool) * dt * 0.02 * (1 + (c.thr || 0));   // água: dano.js (radiador/motor)
+    s.fuel = Math.max(0.05, s.fuel - dt * (0.00002 + 0.00012 * (c.thr || 0)));
     const g = this.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wpx, hpx); g.drawImage(this.bg, 0, 0);
     g.setTransform(wpx / W, 0, 0, wpx / W, 0, 0); this.st.fg(g, s, c, this.t);
   }

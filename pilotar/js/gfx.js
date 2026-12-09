@@ -4,6 +4,14 @@
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 
+// normal robusta: lataria amassada dobra triângulos e a normal interpolada pode chegar a zero → normalize(0) = NaN,
+// que o bloom espalha em blocos pretos no celular. Nesse caso usa a normal da face (derivadas da posição).
+{ const K = THREE.ShaderChunk, a = '\tvec3 normal = normalize( vNormal );';
+  if (K.normal_fragment_begin.includes(a)) K.normal_fragment_begin = K.normal_fragment_begin.replace(a,
+    '\tfloat nn2 = dot( vNormal, vNormal );\n\tvec3 normal = vNormal * inversesqrt( max( nn2, 1e-4 ) );\n' +
+    '\tif ( ! ( nn2 >= 1e-3 ) ) {\n\t\tnormal = vec3( 0.0, 0.0, 1.0 );\n#ifdef STANDARD\n' +
+    '\t\tvec3 fn = cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ); float f2 = dot( fn, fn ); if ( f2 > 0.0 && f2 < 1e30 ) normal = fn * inversesqrt( f2 );\n#endif\n\t}'); }
+
 function rngf(seed) { seed = (seed % 2147483647 + 2147483647) % 2147483647 || 1; return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -488,7 +496,7 @@ export function gradeKey(tname, th) { const t = tname.replace(/^c/, ''); return 
 // a vinheta e um pontilhado mínimo contra faixas no degradê. Três ou quatro passadas pequenas + uma cheia.
 const PVS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const DOWN = `uniform sampler2D t; uniform vec2 tx; uniform float thr; varying vec2 vUv;
-vec3 pre(vec3 c){ c = min(c, vec3(64.0)); if (thr < 0.0) return c; float l = max(c.r, max(c.g, c.b)); return c * (max(l - thr, 0.0) / max(l, 1e-4)); }
+vec3 pre(vec3 c){ if (any(isnan(c)) || any(isinf(c))) return vec3(0.0); c = min(c, vec3(64.0)); if (thr < 0.0) return c; float l = max(c.r, max(c.g, c.b)); return c * (max(l - thr, 0.0) / max(l, 1e-4)); }
 void main(){ vec3 s = pre(texture2D(t, vUv).rgb) * 4.0 + pre(texture2D(t, vUv + tx * vec2(-1.0, -1.0)).rgb) + pre(texture2D(t, vUv + tx * vec2(1.0, -1.0)).rgb)
   + pre(texture2D(t, vUv + tx * vec2(-1.0, 1.0)).rgb) + pre(texture2D(t, vUv + tx * vec2(1.0, 1.0)).rgb); gl_FragColor = vec4(s / 8.0, 1.0); }`;
 const UP = `uniform sampler2D t, tUp; uniform vec2 tx; varying vec2 vUv;
@@ -502,7 +510,13 @@ vec3 gfxACES(vec3 c){ const mat3 I = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(
   c *= uExp / 0.6; c = I * c; c = gfxRRT(c); c = O * c; return clamp(c, 0.0, 1.0); }
 vec3 gfxSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main(){
-  vec3 c = texture2D(tScene, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
+  vec3 c = texture2D(tScene, vUv).rgb;
+  if (any(isnan(c)) || any(isinf(c))) {   // pixel inválido: usa os vizinhos (nunca vira ponto/bloco preto)
+    vec2 e = vec2(dFdx(vUv.x), dFdy(vUv.y)); c = vec3(0.0); float k = 0.0;
+    for (int i = 0; i < 4; i++) { vec3 s = texture2D(tScene, vUv + e * vec2(i == 0 ? 1.0 : i == 1 ? -1.0 : 0.0, i == 2 ? 1.0 : i == 3 ? -1.0 : 0.0)).rgb; if (!(any(isnan(s)) || any(isinf(s)))) { c += min(s, vec3(64.0)); k += 1.0; } }
+    c /= max(k, 1.0); }
+  vec3 b = texture2D(tBloom, vUv).rgb; if (any(isnan(b)) || any(isinf(b))) b = vec3(0.0);
+  c += b * uBloom;
   c = gfxSRGB(gfxACES(c));
   float gl = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(gl), c, uSat); c = (c - 0.5) * uCon + 0.5; c = c * uGain + uLift;
   vec2 q = vUv - 0.5; c *= 1.0 - uVig * dot(q, q) * 1.6;
@@ -607,7 +621,7 @@ export const simplifierReady = MeshoptSimplifier.ready.catch(() => {});
 export function shadowProxy(group, stop, err = 0.008) {
   group.updateMatrixWorld(true); _inv.copy(group.matrixWorld).invert();
   const sc = new THREE.Vector3(); group.matrixWorld.decompose(_p, new THREE.Quaternion(), sc); const k = Math.max(Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z)) || 1;
-  const P = [[], []], I = [[], []];
+  const P = [[], []], I = [[], []], SRC = [[], []];
   for (const m of rigidMeshes(group, stop)) {
     if (!m.castShadow || !m.visible || !simple(m)) continue;
     const mat = m.material; if (mat.alphaTest > 0 || mat.displacementMap) continue;
@@ -615,7 +629,7 @@ export function shadowProxy(group, stop, err = 0.008) {
     for (let i = 0; i < pa.count; i++) { _p.fromBufferAttribute(pa, i).applyMatrix4(M); P[side].push(_p.x, _p.y, _p.z); }
     const cnt = ix ? ix.count : pa.count;
     for (let t = 0; t < cnt; t += 3) { const a = ix ? ix.getX(t) : t, b = ix ? ix.getX(t + 1) : t + 1, d = ix ? ix.getX(t + 2) : t + 2; I[side].push(vo + a, vo + (flip ? d : b), vo + (flip ? b : d)); }
-    m.castShadow = false;
+    m.castShadow = false; m.userData.sp = { vo }; SRC[side].push(m);   // vo: onde os vértices desta peça começam na sombra (dano.js amassa a sombra junto)
   }
   const out = [];
   for (let s = 0; s < 2; s++) if (I[s].length) {
@@ -624,6 +638,7 @@ export function shadowProxy(group, stop, err = 0.008) {
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? idx : Uint16Array.from(idx), 1)); geo.computeBoundingSphere();
     const m = new THREE.Mesh(geo, SHADOW_MATS[s]); m.castShadow = true; m.receiveShadow = false; m.name = 'sombra'; group.add(m); out.push(m);
+    for (const o of SRC[s]) o.userData.sp.mesh = m;
   }
   return out;
 }

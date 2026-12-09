@@ -5,7 +5,7 @@
 // Pneus com temperatura (superfície e miolo) e desgaste opcional: frio escorrega, na janela ideal agarra,
 // superaquecido perde aderência e solta fumaça. Assistências: controle de tração, ESP e ABS por modo.
 
-import { tumbleStep, tumbleStart } from './capota.js?v=5.0';
+import { tumbleStep, tumbleStart } from './capota.js?v=5.1';
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const G = 9.81, AMB = 28, KT = 260000;                              // gravidade, temperatura do ar/asfalto (°C)
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -178,7 +178,7 @@ export class Car {
   constructor(id, x, y, h, spec = SPEC) {
     Object.assign(this, { id, x, y, h, s: spec });
     this.vx = 0; this.vy = 0; this.r = 0;              // velocidade no mundo e guinada
-    this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0; this.pw = 1; this.toe = 0;   // (dano: força do motor que sobrou, direção puxando)
+    this.steer = 0; this.delta = 0; this.thr = 0; this.brk = 0; this.pw = 1; this.toe = 0; this.dgF = this.dgR = 1; this.crush = [0, 0, 0, 0];   // (dano: força do motor que sobrou, direção puxando)
     this.ax = 0; this.ay = 0;                          // acelerações no corpo (filtradas) p/ carga e balanço
     this.gear = 1; this.rpm = 1000; this.spin = 0;     // spin = patinação das rodas de tração 0..1
     this.fwd = spec.drive === 'fwd'; this.awd = spec.drive === 'awd'; this.kF = 0; this.spinF = this.spinR = 0; this.wheelRoll = 0;
@@ -471,7 +471,7 @@ export class Car {
     const axle = (Fa, d, n) => Math.max(0.4 * Fa, Fa * (1 + ls) - ls / n * (Fa * Fa / 2 + 2 * d * d));   // Σ Fz·(1 − ls·(Fz/Fz0 − 1))
     // relevo: carga de cada eixo vinda da suspensão (lombada alivia, compressão aperta, no ar não há força)
     const gcF = this.ground ? Math.max(0.01, this.cF) : 1, gcR = this.ground ? Math.max(0.01, this.cR) : 1;
-    const capF = mu * axle(Fzf, dF, Fs / 2) * gF * gcF, capR = mu * S.muRear * axle(Fzr, dR, Rs / 2) * gR * gcR;
+    const capF = mu * axle(Fzf, dF, Fs / 2) * gF * gcF * this.dgF, capR = mu * S.muRear * axle(Fzr, dR, Rs / 2) * gR * gcR * this.dgR;   // (dg: suspensão quebrada na batida)
     // ESP: compara a guinada com a que o volante pede (limitada pela aderência) e o ângulo de deriva;
     // freia uma roda (torque de correção, também tira velocidade) e corta o acelerador
     let Mz = 0, espBrake = 0, espCut = 1; this.espAct = 0;
@@ -658,10 +658,18 @@ export class Car {
     }
   }
   // pontos da caixa de colisão (cantos e meios)
+  // caixa de colisão que sobrou: o dano (dano.js) encolhe a face amassada (crush: frente, trás, esquerda, direita), então
+  // o centro anda e as meias-medidas diminuem (sem "parachoque invisível" depois de amassar)
+  box() {
+    const B = this._box || (this._box = { cx: 0, cy: 0, hl: 0, hw: 0, ox: 0, oy: 0 }), { hl, hw } = this.s, k = this.crush;
+    B.ox = (k[1] - k[0]) / 2; B.oy = (k[3] - k[2]) / 2; B.hl = hl - (k[0] + k[1]) / 2; B.hw = hw - (k[2] + k[3]) / 2;
+    const c = Math.cos(this.h), s = Math.sin(this.h); B.cx = this.x + B.ox * c - B.oy * s; B.cy = this.y + B.ox * s + B.oy * c;
+    return B;
+  }
   points() {
-    const c = Math.cos(this.h), s = Math.sin(this.h), { hl, hw } = this.s, out = [];
+    const c = Math.cos(this.h), s = Math.sin(this.h), B = this.box(), hl = B.hl, hw = B.hw, out = [];
     for (const [a, b] of [[hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw], [0, hw], [0, -hw], [hl, 0], [-hl, 0]])
-      out.push([this.x + a * c - b * s, this.y + a * s + b * c]);
+      out.push([B.cx + a * c - b * s, B.cy + a * s + b * c]);
     return out;
   }
   pointVel(px, py) { return [this.vx - this.r * (py - this.y), this.vy + this.r * (px - this.x)]; }

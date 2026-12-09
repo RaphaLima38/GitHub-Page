@@ -2,17 +2,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=5.0';
-import { buildCity4 } from './cidade3d.js?v=5.0';
-import { buildHighway } from './estrada3d.js?v=5.0';
-import { ExhaustFx, sparkTex } from './flames.js?v=5.0';
-import { qmat } from './capota.js?v=5.0';
-import { Sonic } from './sonico.js?v=5.0';
-import { Debris } from './destroco.js?v=5.0';
-import { CarDamage } from './dano.js?v=5.0';
-import * as G from './gfx.js?v=5.0';
-import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=5.0';
-import { fleetDefs } from './frota.js?v=5.0';
+import { rng } from './tracks.js?v=5.1';
+import { buildCity4 } from './cidade3d.js?v=5.1';
+import { buildHighway } from './estrada3d.js?v=5.1';
+import { ExhaustFx, sparkTex } from './flames.js?v=5.1';
+import { qmat } from './capota.js?v=5.1';
+import { Sonic } from './sonico.js?v=5.1';
+import { Debris } from './destroco.js?v=5.1';
+import { CarDamage } from './dano.js?v=5.1';
+import * as G from './gfx.js?v=5.1';
+import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=5.1';
+import { fleetDefs } from './frota.js?v=5.1';
 // pintura com verniz dos carros da frota: a mesma máscara (só a lata pinta; o verniz também só nela)
 const fleetPaint = m => { const p = maskPaint(G.paintMat(m)); p.metalness = m.metalness; p.roughness = m.roughness; p.clearcoatMap = m.roughnessMap; return p; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -454,7 +454,7 @@ export class World {
       root.worldToLocal(c); steer.position.copy(c); steer.add(spin); root.add(steer); root.updateMatrixWorld(true);
       const near = list => list.reduce((a, b) => (ctr(a).distanceTo(ctr(w)) < ctr(b).distanceTo(ctr(w)) ? a : b));
       spin.attach(w); if (tires.length) spin.attach(near(tires)); if (discs.length) steer.attach(near(discs));
-      return { steer, spin, front: c.z > 0, left: c.x > 0, y0: c.y, driven: car.awd || (c.z > 0) === car.fwd };   // integral: as quatro giram com o motor
+      return { steer, spin, front: c.z > 0, left: c.x > 0, x0: c.x, y0: c.y, z0: c.z, driven: car.awd || (c.z > 0) === car.fwd };   // integral: as quatro giram com o motor
     });
     // menos desenhos: na corrida as peças com o mesmo material viram uma só (carroceria e cada roda) e a sombra de
     // cada parte rígida é um desenho só (a garagem continua com o modelo original)
@@ -511,8 +511,10 @@ export class World {
       v.sz = (v.sz || 0) + (-c.ay * su[2] * kd - (v.sz || 0)) * Math.min(1, dt * 14); v.body.rotation.z = v.sz + hr;
     }
     for (const p of v.pivots) {
-      if (p.front) p.steer.rotation.y = -c.delta; else if (p.toe) p.steer.rotation.y = p.toe;
-      if (p.bend) p.steer.rotation.z = p.bend;   // (roda entortada na batida)
+      // (batida: roda empurrada junto com o amassado, convergência e cambagem tortas: dano.js)
+      p.steer.rotation.y = p.front ? -(c.delta + (p.toe || 0) - (v.dmg ? v.dmg.ft : 0)) : -(p.toe || 0);
+      if (p.bend) p.steer.rotation.z = p.bend;
+      if (p.ox || p.oz) { p.steer.position.x = p.x0 + p.ox; p.steer.position.z = p.z0 + p.oz; }
       p.spin.rotation.x = p.driven ? c.wheelSpin : c.wheelRoll;
     }
     const bv = c.body()[0], br = c.input.brake && bv > 0.5 || c.input.gas && bv < -0.8 || c.input.hb;   // de ré, o acelerador é o freio
@@ -819,6 +821,7 @@ class Smoke {
     const pg = new THREE.PlaneGeometry(1, 1), g = this.g = new THREE.InstancedBufferGeometry();
     g.index = pg.index; g.setAttribute('position', pg.attributes.position);
     this.at = ['iA', 'iB', 'iC'].map(k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; });
+    this.ag = new THREE.InstancedBufferAttribute(new Float32Array(max), 1).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iG', this.ag);   // altura do chão de cada bolinha (viaduto, serra)
     g.instanceCount = 0;
     const gc = new THREE.Color(`rgb(${th.ground.join(',')})`);
     const U = this.U = {
@@ -836,7 +839,7 @@ class Smoke {
       vertexShader: `#include <common>
 #include <fog_pars_vertex>
 #include <lights_pars_begin>
-attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
+attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute float iG; varying float vH;
 uniform vec4 uCar[ 4 ]; uniform vec4 uCarB[ 4 ]; uniform int uNC;
 varying float vCd;
 varying vec2 vQ; varying vec4 vB; varying vec4 vC; varying vec3 vWp; varying float vSz; varying vec3 vVp;
@@ -846,7 +849,7 @@ void main() {
   vec3 wp = iA.xyz + ( camR * position.x + camU * position.y ) * iA.w;
   vec4 mvPosition = viewMatrix * vec4( wp, 1.0 );
   gl_Position = projectionMatrix * mvPosition;
-  vQ = position.xy; vB = iB; vC = iC; vWp = wp; vSz = iA.w; vVp = mvPosition.xyz;
+  vQ = position.xy; vB = iB; vC = iC; vWp = wp; vSz = iA.w; vVp = mvPosition.xyz; vH = wp.y - iG;
   vec3 cv = ( viewMatrix * vec4( iA.xyz, 1.0 ) ).xyz;
   vCd = length( cv ) / max( iA.w, 0.1 );   // câmera dentro do bocado: some (senão cobre a tela toda)
   vSun = vec3( 0.0 ); vL = vec3( 0.0, 1.0, 0.0 ); vSky = ambientLightColor; vGnd = ambientLightColor; vLoc = vec3( 0.0 );
@@ -878,7 +881,7 @@ void main() {
     if ( cb.w <= 0.0 ) continue;
     vec2 dd = iA.xz - uCar[ k ].xy;
     float lx = dd.x * uCar[ k ].z + dd.y * uCar[ k ].w, ly = - dd.x * uCar[ k ].w + dd.y * uCar[ k ].z;
-    vec3 tp = vec3( lx + cb.x + 0.1, max( abs( ly ) - 0.6, 0.0 ), iA.y - 0.8 );
+    vec3 tp = vec3( lx + cb.x + 0.1, max( abs( ly ) - 0.6, 0.0 ), iA.y - iG - 0.8 );
     vLoc += vec3( 1.0, 0.13, 0.05 ) * cb.w * 3.0 / ( 1.0 + dot( tp, tp ) * 1.2 ) * ( lx < 0.3 - cb.x ? 1.0 : 0.15 );
   }
   #include <fog_vertex>
@@ -887,7 +890,7 @@ void main() {
 #include <fog_pars_fragment>
 uniform highp sampler3D uNoise; uniform vec3 uAlb; uniform vec3 uDust; uniform vec3 uEnv;
 uniform vec4 uCar[ 4 ]; uniform vec4 uCarB[ 4 ]; uniform int uNC;
-varying float vCd;
+varying float vCd; varying float vH;
 varying vec2 vQ; varying vec4 vB; varying vec4 vC; varying vec3 vWp; varying float vSz; varying vec3 vVp;
 varying vec3 vSun; varying vec3 vL; varying vec3 vSky; varying vec3 vGnd; varying vec3 vLoc;
 float smkBox( vec3 p, vec3 b ) { vec3 q = abs( p ) - b; return length( max( q, 0.0 ) ) + min( max( q.x, max( q.y, q.z ) ), 0.0 ); }
@@ -906,17 +909,17 @@ void main() {
   float cover = 1.35 * ( 1.0 - smoothstep( 0.05, 1.0, rr ) );
   float d = smoothstep( 0.0, 1.0, ( nz.a - ( 1.0 - cover ) ) / max( cover, 0.12 ) );
   // partícula macia: some encostando no chão, na lataria (e dentro do carro) e muito perto da câmera
-  float soft = clamp( vWp.y / ( 0.1 + vSz * 0.15 ), 0.0, 1.0 ) * smoothstep( 1.2, 4.5, length( vVp ) ) * smoothstep( 0.6, 1.5, vCd );
+  float soft = clamp( vH / ( 0.1 + vSz * 0.15 ), 0.0, 1.0 ) * smoothstep( 1.2, 4.5, length( vVp ) ) * smoothstep( 0.6, 1.5, vCd );
   for ( int k = 0; k < 4; k ++ ) {
     if ( k >= uNC ) break;
     vec2 dd = vWp.xz - uCar[ k ].xy; vec4 cb = uCarB[ k ];
-    vec3 lp = vec3( dd.x * uCar[ k ].z + dd.y * uCar[ k ].w, vWp.y, - dd.x * uCar[ k ].w + dd.y * uCar[ k ].z );
+    vec3 lp = vec3( dd.x * uCar[ k ].z + dd.y * uCar[ k ].w, vH, - dd.x * uCar[ k ].w + dd.y * uCar[ k ].z );
     float sd = min( smkBox( lp - vec3( 0.0, 0.48, 0.0 ), vec3( cb.x, 0.32, cb.y ) - 0.1 ),
                     smkBox( lp - vec3( -0.15, ( 0.8 + cb.z ) * 0.5, 0.0 ), vec3( cb.x * 0.52, ( cb.z - 0.8 ) * 0.5, cb.y * 0.8 ) - 0.1 ) ) - 0.1;
     soft *= smoothstep( 0.0, 0.3 + vSz * 0.05, sd );
   }
   float a = d * vB.x * soft;
-  if ( a < 0.004 ) discard;
+  if ( ! ( a >= 0.004 ) ) discard;   // (NaN também sai)
   // relevo: esfera do bocado + gradiente do ruído
   vec2 gr = mat2( rc, -rs, rs, rc ) * ( nz.xy * 2.0 - 1.0 );
   vec3 n = vec3( vQ * 2.0, sqrt( max( 0.0, 1.0 - rr * rr ) ) ) * 0.75 - vec3( gr * 0.8, 0.0 );
@@ -1128,13 +1131,14 @@ void main() {
       const dx = X[i] - cp.x, dy = Z[i] + GZ[i] - cp.y, dz = Y[i] - cp.z;
       K[i] = Math.min(1048575, (Math.sqrt(dx * dx + dy * dy + dz * dz) * 600) | 0) * 4096 + i;
     }
-    const ks = K.subarray(0, n).sort(), [A, B, Cc] = this.at.map(t => t.array);
+    const ks = K.subarray(0, n).sort(), [A, B, Cc] = this.at.map(t => t.array), AG = this.ag.array;
     for (let j = 0; j < n; j++) {
       const i = ks[n - 1 - j] & 4095, o = j * 4;
-      A[o] = X[i]; A[o + 1] = Z[i] + GZ[i]; A[o + 2] = Y[i]; A[o + 3] = SZ[i];
+      A[o] = X[i]; A[o + 1] = Z[i] + GZ[i]; A[o + 2] = Y[i]; A[o + 3] = SZ[i]; AG[j] = GZ[i];
       B[o] = Number.isFinite(A[o] + A[o + 1] + A[o + 2] + A[o + 3]) ? this.al[i] : 0; B[o + 1] = this.rot[i]; B[o + 2] = this.tr[i]; B[o + 3] = this.ao[i];
       Cc[o] = this.seed[i]; Cc[o + 1] = this.age[i]; Cc[o + 2] = this.dust[i]; Cc[o + 3] = Math.exp(-this.age[i] / 0.7);
     }
     for (const at of this.at) { at.clearUpdateRanges(); at.addUpdateRange(0, n * 4); at.needsUpdate = true; }
+    this.ag.clearUpdateRanges(); this.ag.addUpdateRange(0, n); this.ag.needsUpdate = true;
   }
 }
