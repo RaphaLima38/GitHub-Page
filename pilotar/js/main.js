@@ -1,15 +1,15 @@
-import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=5.1';
-import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=5.1';
-import { World, LADDER } from './render.js?v=5.1';
-import { Snd } from './audio.js?v=5.1';
-import { CARS, carById } from './cars.js?v=5.1';
-import { GRIP, coastY, riverX } from './cidade.js?v=5.1';
-import { Net } from './net.js?v=5.1';
-import { Painel } from './painel.js?v=5.1';
-import { FINISH } from './gfx.js?v=5.1';
-import { CREDIT as FLEET_CREDIT } from './frota.js?v=5.1';
-import { knock, unflip } from './capota.js?v=5.1';
-const VER = '5.1';
+import { Car, DriftScore, clamp, withTires, withCompound, TIRES, TIRE_ORDER, AIDS, AID_ORDER, tireSmoke } from './physics.js?v=5.2';
+import { buildTrack, spawnPoints, nearest, nearestGlobal, TRACKS } from './tracks.js?v=5.2';
+import { World, LADDER } from './render.js?v=5.2';
+import { Snd } from './audio.js?v=5.2';
+import { CARS, carById } from './cars.js?v=5.2';
+import { GRIP, coastY, riverX } from './cidade.js?v=5.2';
+import { Net } from './net.js?v=5.2';
+import { Painel } from './painel.js?v=5.2';
+import { FINISH } from './gfx.js?v=5.2';
+import { CREDIT as FLEET_CREDIT } from './frota.js?v=5.2';
+import { knock, unflip } from './capota.js?v=5.2';
+const VER = '5.2';
 
 const $ = id => document.getElementById(id);
 const DATA_URL = 'https://raw.githubusercontent.com/RaphaLima38/RaphaLima38/main/assets/contributions.json';
@@ -1263,7 +1263,7 @@ $('credits').innerHTML = [
   ['Trilha sonora', 'Composta para o PILOTAR por @RaphaLima38 com a Suno.'],
   ['Circuito Contribuições', 'Desenhado a partir das contribuições de @RaphaLima38 no GitHub.'],
   ['Tecnologia', 'three.js (licença MIT) · fontes Inter e JetBrains Mono (SIL Open Font License).'],
-  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 5.1.'],
+  ['Jogo', 'PILOTAR, de @RaphaLima38. Versão 5.2.'],
 ].map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('');
 $('flip').onclick = flipNow; $('play').onclick = () => start(); $('resume').onclick = () => togglePause(); $('restart').onclick = () => start(); $('tomenu').onclick = toMenu; $('again').onclick = () => start(); $('resMenu').onclick = toMenu;
 addEventListener('resize', () => world && world.resize());
@@ -1296,6 +1296,6 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
   adminSync(); buildTracks(); demoStart(); world.initShowroom();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden'); go('title');
   window.__pilotar = { state, world, opt, ui, go, Car, CARS, Snd, Net, version: VER };
-  console.info('PILOTAR v5.1');
+  console.info('PILOTAR v5.2');
   requestAnimationFrame(frame);
 })();

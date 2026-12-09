@@ -25,7 +25,12 @@ export class CarDamage {
     this.M = [];
     v.body.traverse(o => {
       if (!o.isMesh || o.name === 'sombra' || !o.geometry.attributes.position || o.isInstancedMesh) return;
-      const g = o.geometry = o.geometry.clone(), pa = g.attributes.position, n = pa.count;
+      const g = o.geometry = o.geometry.clone();
+      // modelo comprimido (meshopt): posição em inteiros de 16 bits e normal em 8 bits. Amassar escreve números
+      // decimais: passa para float antes (senão o vértice empurrado além da caixa original "dá a volta" e vira espeto)
+      for (const k of ['position', 'normal']) { const a = g.attributes[k]; if (a && (a.normalized || a.isInterleavedBufferAttribute || !(a.array instanceof Float32Array))) {
+        const f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); } g.setAttribute(k, new THREE.BufferAttribute(f, 3)); } }
+      const pa = g.attributes.position, n = pa.count;
       if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i));
       const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), Mi = M.clone().invert(), p0 = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { V.fromBufferAttribute(pa, i).applyMatrix4(M); p0[i * 3] = V.x; p0[i * 3 + 1] = V.y; p0[i * 3 + 2] = V.z; box.expandByPoint(V); }

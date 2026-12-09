@@ -1,5 +1,5 @@
 // Carros do jogo: física, som, modelo 3D, pinturas e ficha técnica.
-import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON } from './physics.js?v=5.1';
+import { SPEC, SPEC_TYPER, SPEC_C63, SPEC_GTR, SPEC_DEMON, SPEC_812 } from './physics.js?v=5.2';
 
 export const CARS = [
   {
@@ -67,6 +67,19 @@ export const CARS = [
     },
     paints: [['Preto Pitch Black', null, '#111214'], ['Vermelho TorRed', 0xc81d17], ['Laranja Go Mango', 0xe8621a], ['Roxo Plum Crazy', 0x4a1f6e], ['Verde F8', 0x2e4a2c], ['Cinza Destroyer', 0x56595c], ['Branco White Knuckle', 0xe7e7e3], ['Azul IndiGo', 0x1c2a6e]],
     credit: 'Modelo 3D "Dodge Demon HPE1200" de RPMRender (licença padrão do Sketchfab), simplificado para a web.',
+  },
+  {
+    id: 'f812', name: 'Ferrari 812 Superfast', brand: 'Ferrari', short: '812', year: 2018, tag: 'V12 aspirado, 800 cv',
+    model: 'assets/f812.glb', sound: 'f812', spec: SPEC_812, whine: 0.7,   // câmbio no eixo traseiro (transeixo)
+    sheet: [['Motor', 'F140GA 6.5 V12 aspirado (65°)'], ['Potência', '800 cv a 8.500 rpm'], ['Torque', '718 N·m a 7.000 rpm (80% já a 3.500)'], ['0–100 km/h', '2,9 s · 0–200 em 7,9 s · máxima 340 km/h'], ['Corte de giro', '8.900 rpm'], ['Tração', 'traseira, com eixo traseiro que esterça'], ['Câmbio', 'dupla embreagem de 7 marchas'], ['Peso', '1.630 kg (47% na frente)']],
+    bars: { Potência: 1, Aderência: 0.74, Drift: 0.92, Estabilidade: 0.62 },
+    look: {
+      paint: /Paint_Material/, glass: n => /Window_Material/.test(n), brake: /LightRear_Material/, brakeSoft: true, head: /LightA_Material/, headSoft: true, glassOpacity: 0.95,
+      wheel: o => /^wheel_[FR][LR]$/.test(o.name), tire: null, fixed: null,
+      exhaust: [[0.66, 0.32, 0.93], [-0.66, 0.32, 0.93]], lights: 0.95, hl: { type: 'led', col: 0xf4f6ff, I: 70 }, scale: 100,   // escape: duas saídas de cada lado
+    },
+    paints: [['Rosso Corsa', null, '#b3120f'], ['Giallo Modena', 0xf0b90b], ['Blu Tour de France', 0x1b2b63], ['Grigio Silverstone', 0x62666b], ['Nero Daytona', 0x0d0e10], ['Bianco Avus', 0xe8e8e4], ['Verde British Racing', 0x1c3a2a], ['Argento Nürburgring', 0xa9adb1]],
+    credit: 'Modelo 3D "2018 Ferrari 812 Superfast" de Ddiaz Design (CC BY-NC-SA 4.0), simplificado para a web e distribuído sob a mesma licença.',
   },
   // Fiat Uno Mille e o Uno com escada: feitos com a frota do trânsito (mesmo modelo, ficha e luzes vêm de frota.js)
   {

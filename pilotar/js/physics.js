@@ -5,7 +5,7 @@
 // Pneus com temperatura (superfície e miolo) e desgaste opcional: frio escorrega, na janela ideal agarra,
 // superaquecido perde aderência e solta fumaça. Assistências: controle de tração, ESP e ABS por modo.
 
-import { tumbleStep, tumbleStart } from './capota.js?v=5.1';
+import { tumbleStep, tumbleStart } from './capota.js?v=5.2';
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const G = 9.81, AMB = 28, KT = 260000;                              // gravidade, temperatura do ar/asfalto (°C)
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -165,6 +165,29 @@ export const SPEC_DEMON = {
   drive: 'rwd', rpmHi: 6500, idle: 750, wheelR: 0.36,
   tire: 'esportivo', kPk: 0.12, muX: 1.7,             // ET Street R: tração em linha reta bem maior que a de lado
   nLim: 4000,
+};
+// Ferrari 812 Superfast (2017): V12 6.5 aspirado na frente, atrás do eixo (47% do peso na frente), tração traseira.
+// O motor aspirado de série mais forte já feito. Eixo traseiro que esterça (Virtual Short Wheelbase 2.0): devagar
+// as rodas de trás viram ao contrário (o carro gira mais) e rápido viram junto (mais estável).
+export const SPEC_812 = {
+  m: 1630, iz: 2700, a: 1.44, b: 1.28, h: 0.46,
+  mu: 1.33, muRear: 1.06, bF: 9, bR: 10.5, c: 1.6, cR: 1.45,   // Michelin Pilot Sport 4S 275/35 R20 na frente, 315/35 R20 atrás
+  // F140GA 6.5 V12 aspirado: 800 cv a 8.500 rpm, 718 Nm a 7.000 rpm (80% do torque já a 3.500 rpm), corte a 8.900
+  eng: { tq: [[1000, 380], [2000, 480], [3000, 548], [3500, 575], [4500, 615], [5500, 660], [6200, 695], [7000, 718], [7600, 708], [8000, 690], [8500, 662], [8900, 618]], I: 0.2, fric: [26, 10], eff: 0.9, launch: 4200 },
+  // dupla embreagem de 7 marchas (Getrag 7DCL750, relações ~6% mais curtas que as da F12); pneu traseiro 315/35 R20 (raio 0,364 m)
+  box: { type: 'dct', r: [2.9, 2.06, 1.53, 1.21, 0.97, 0.79, 0.65], fd: 4.38, rev: 2.62, t: 0.07, fill: 0.85 }, R: 0.364,
+  drag: 0.56, roll: 3,                               // máxima 340 km/h (na 6ª, perto da potência máxima)
+  dfF: 0.1, dfR: 0.15,                                // aerodinâmica ativa (abas no difusor): pressão moderada
+  susp: [1.9, 0.62, 1.2, 0.9],                        // amortecedores magnetorreológicos (SCM-E)
+  tw: 1.66, ltdF: 0.52, ls: 0.12, lsd: 0.75,          // diferencial eletrônico (E-Diff 3.0)
+  brk: 1.55, bb: 0.68, bFade: 760, bCap: 6800,        // carbono-cerâmica
+  rws: [-0.05, 0.035, 0.035, 9, 22],                  // eixo traseiro: fração do esterço devagar e rápido, máximo (rad, ~2°), faixa de troca (m/s)
+  drift: { mu: 1.24, h: 0.46, ls: 0, dfF: 0, dfR: 0, brk: 1.15, bb: 0.66, rws: [-0.06, 0, 0.035, 9, 22] },
+  steerMax: 0.6, steerRate: 6.2, steerBack: 8.5,      // direção bem rápida (marca da Ferrari)
+  hl: 2.33, hw: 0.98, hh: 1.28,
+  drive: 'rwd', rpmHi: 8900, idle: 900, wheelR: 0.34,
+  tire: 'esportivo', kPk: 0.11,
+  nLim: 4000,                                         // controle de largada: segura ~4.000 rpm parado
 };
 // "Modo drift": carros de tração traseira trocam os pneus traseiros por pneus de drift
 // (menos aderência no pico, mas quase não perdem força de lado: o drift fica mais fácil de segurar)
@@ -476,7 +499,7 @@ export class Car {
     // freia uma roda (torque de correção, também tira velocidade) e corta o acelerador
     let Mz = 0, espBrake = 0, espCut = 1; this.espAct = 0;
     if (A.esp > 0 && vx > 3 && !locked && !hb) {
-      const rMax = mu * G * (1 + ((S.dfF || 0) + (S.dfR || 0)) * v2 / W) / vx, rRef = clamp(vx * Math.tan(delta) / L, -rMax, rMax), e = this.r - rRef;
+      const rMax = mu * G * (1 + ((S.dfF || 0) + (S.dfR || 0)) * v2 / W) / vx, rRef = clamp(vx * Math.tan(delta - (this.dR || 0)) / L, -rMax, rMax), e = this.r - rRef;
       const b = Math.atan2(vy, vx) - Math.atan(S.b * Math.tan(delta) / L) * clamp(1 - vx / 15, 0, 1);   // (devagar, a traseira corta por dentro)
       let eo = Math.sign(e) * Math.max(0, Math.abs(e) - (0.04 + 0.12 * (1 - A.esp)));
       if (Math.abs(this.r) < Math.abs(rRef) && Math.sign(this.r) === Math.sign(rRef)) eo *= 0.4;   // saindo de frente: ajuda menos
@@ -494,7 +517,9 @@ export class Car {
     const R = S.R, eff = S.eng.eff, fwd = this.fwd, awd = this.awd, sp0 = S.sp0 || 0.9, kp = S.kPk || 0.1;
     const cs = Math.cos(delta), sn = Math.sin(delta), vfy0 = vy + this.r * S.a;
     const vfx = vx * cs + vfy0 * sn, vfl = vfy0 * cs - vx * sn, vrl = vy - this.r * S.b;   // velocidade no contato (frente no referencial da roda)
-    const af = Math.atan2(vfl, Math.max(Math.abs(vfx), 1.2)), ar = Math.atan2(vrl, Math.max(Math.abs(vx), 1.2));
+    // eixo traseiro que esterça: devagar ao contrário da frente, rápido no mesmo sentido (ângulo pequeno: só desloca a deriva)
+    const W5 = S.rws, rsA = this.dR = W5 ? clamp(delta * (W5[0] + (W5[1] - W5[0]) * sm(W5[3], W5[4], Math.abs(vx))), -W5[2], W5[2]) * (vx < -0.5 ? 0 : 1) : 0;
+    const af = Math.atan2(vfl, Math.max(Math.abs(vfx), 1.2)), ar = Math.atan2(vrl, Math.max(Math.abs(vx), 1.2)) - rsA;
     this.slipF = af; this.slipR = ar;
     // entradas: freio de serviço, ré e acelerador (andando para trás, o acelerador freia se estiver de ré engatada)
     const back = vx < -0.8, rev = this.gear === -1;
