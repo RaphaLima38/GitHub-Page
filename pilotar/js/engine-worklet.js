@@ -160,6 +160,10 @@ const PROFILES = {
     outLp: 8500, aRpm: 0.35, cov: 0.03, jitHi: 0.35,
     edge: { g: 0.26, tr: 0.00001, td: 0.0003, hp: 1600, lp: 8000, p: 1.5, q: 2 },
     peq: [[160, 0.7, -2, 'ls'], [1700, 1.2, 3, 'pk'], [3400, 1.4, 2.5, 'pk']],
+
+    // som próprio (assets/f812-som.json): modelo de ciclo medido em gravações do 812 (forma média de um ciclo de
+    // 720°, variação de cada explosão e ruído por trecho do ciclo), gerado aqui — nenhum trecho de gravação toca
+    ocm: { g: 1.25, phys: 0, ld: [0.12, 0.55], sig: 0.3, nz: 1, peq: [[5200, 0.7, -4.5, 'hs'], [48, 0.8, -8, 'ls']], outLp: 16000 },
   },
 
   // Mercedes C63 AMG (W204): M156 6.2 V8 aspirado, virabrequim cruzado, ordem 1-5-4-2-6-3-7-8
@@ -248,7 +252,44 @@ class EngineProcessor extends AudioWorkletProcessor {
       if (d.shift) { this.shiftN = this.shiftT = Math.round(pf.shift.dur * fs); if (pf.shift.pop) this.addPop(0.008 + this.rand() * 0.01, 0.45 + this.rand() * 0.2, 'crack'); }
       if (d.blip) this.blipT = Math.round(0.14 * fs);
       if ('neutral' in d) this.neutral = !!d.neutral;                     // parado na largada (controle de largada)
+      if (d.ocm) this.setOcm(d.ocm);
     };
+  }
+  // MODELO DE CICLO (som próprio, sem áudio gravado): por faixa de giro/carga, um oscilador com a forma média
+  // de um ciclo de 720° (medida), cada explosão com força aleatória, e ruído em 17 bandas de meia oitava cuja força muda ao longo
+  // do ciclo (24 trechos de 30°) — o "chiado" que sai junto com cada explosão
+  setOcm(o) {
+    const fs = this.fs, C = [[], []], nb = o.bands.length;
+    for (const b of o.bins) C[b.c].push({ lr: Math.log(b.r), w: b.w, L: b.w.length, sig: b.sig, P: b.P });
+    for (const L of C) L.sort((a, c) => a.lr - c.lr);
+    this.oc = { C, nb, seg: o.seg, f: o.bands.map(f0 => new Biquad().set('bp', f0, o.q || 1.41, fs)), ng: new Float32Array(nb), sel: [[null, 0, null, 0], [null, 0, null, 0]], on: 0 };
+    this.ocTh = 0; this.ocEv = -1; this.ocG0 = 1; this.ocG1 = 1; this.ocK = 0;
+    const S = this.pf.ocm; this.peq = S.peq.map(e => new Biquad().set(e[3] || 'pk', e[0], e[1], fs, e[2])); this.outLp = new Biquad().set('lp', S.outLp, 0.7, fs);   // saída própria do modelo
+  }
+  ocSel(L, lr, s) { let i = 0; while (i < L.length - 1 && L[i + 1].lr <= lr) i++; const A = L[i], B = L[Math.min(i + 1, L.length - 1)], w = A === B || lr <= A.lr ? 0 : Math.min(1, (lr - A.lr) / (B.lr - A.lr)); s[0] = A; s[1] = 1 - w; s[2] = B; s[3] = w; }
+  ocStep(rpm, load, cut) {
+    const O = this.oc, S = this.pf.ocm, nb = O.nb, SEG = O.seg;
+    this.ocTh += rpm / 120 / this.fs; if (this.ocTh > 1e6) this.ocTh -= 1e6;
+    const th = this.ocTh - Math.floor(this.ocTh);
+    if ((this.ocK++ & 15) === 0) {
+      const lr = Math.log(rpm), on = O.on = cut ? 0 : Math.min(1, Math.max(0, (load - S.ld[0]) / (S.ld[1] - S.ld[0])));
+      this.ocSel(O.C[0], lr, O.sel[0]); this.ocSel(O.C[1], lr, O.sel[1]);
+      const sp = th * SEG, s0 = Math.floor(sp) % SEG, fr = sp - Math.floor(sp), s1 = (s0 + 1) % SEG;
+      for (let j = 0; j < nb; j++) {
+        let p = 0;
+        for (let c = 0; c < 2; c++) { const wc = c ? 1 - on : on, s = O.sel[c]; if (wc <= 0) continue;
+          for (let k = 0; k < 4; k += 2) { const B = s[k], wb = s[k + 1] * wc; if (wb > 0) p += wb * (B.P[s0][j] * (1 - fr) + B.P[s1][j] * fr); } }
+        O.ng[j] = Math.sqrt(p) * S.nz;
+      }
+    }
+    const ev = Math.floor(this.ocTh * 12);
+    if (ev !== this.ocEv) { this.ocEv = ev; this.ocG0 = this.ocG1; const s = O.sel[O.on > 0.5 ? 0 : 1]; this.ocG1 = Math.exp(this.gauss() * s[0].sig * S.sig); }
+    const fe = this.ocTh * 12 - ev, ge = this.ocG0 + (this.ocG1 - this.ocG0) * (fe < 0.5 ? 0.5 - 0.5 * Math.cos(2 * Math.PI * fe) : 1);
+    let det = 0;
+    for (let c = 0; c < 2; c++) { const wc = c ? 1 - O.on : O.on, s = O.sel[c]; if (wc <= 0) continue;
+      for (let k = 0; k < 4; k += 2) { const B = s[k], wb = s[k + 1] * wc; if (wb <= 0) continue; const p = th * B.L, i = p | 0, f = p - i, w = B.w; det += wb * (w[i] + (w[i + 1 < B.L ? i + 1 : 0] - w[i]) * f); } }
+    let nz = 0; for (let j = 0; j < nb; j++) if (O.ng[j] > 0) nz += O.f[j].run(this.rand() * 2 - 1) * O.ng[j];
+    return (det * ge + nz * Math.sqrt(ge)) * S.g;
   }
   // Estouro no escape: frente de choque (forma de Friedlander: sobe na hora e cai), estalo de ruído
   // largo e, nos grandes, um baque grave. Cada estouro sorteia a própria duração, o próprio "corte"
@@ -446,6 +487,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       const mech = this.valve.run((this.rand() - 0.5) * valveIn * 2 + (this.rand() - 0.5) * 0.02) * 0.05 * (0.3 + rpm / pf.rpmRef) * (1 + vt) * (pf.mech ? pf.mech[0] : 1)
         + this.block.run(blockIn) * 0.12 * (pf.mech ? pf.mech[1] : 1);   // tuchos/válvulas e bloco (mech: mais barulho mecânico)
       let y = rad * 1.0 + intake * pf.inGain + mech + (pf.popPost ? 0 : popOut);
+      if (this.oc) y = (rad + intake * pf.inGain + mech) * (pf.ocm.phys || 0) + this.ocStep(rpm, load, fuelCut) * (pf.shift.manual ? 1 : shiftG) + (pf.popPost ? 0 : popOut);
       if (pf.whine) { const W = pf.whine; this.whPh += rpm / 60 * W.ord / fs; this.whPh -= Math.floor(this.whPh); y += Math.sin(TAU * this.whPh) * W.g * (0.4 + 0.6 * load) * (0.5 + rpm / pf.rpmRef); }   // zumbido de correia/câmbio
       if (pf.knock) {   // diesel: cada combustão dá um estalo metálico seco no bloco ("tec-tec"), mais forte em lenta e pé leve
         const K = pf.knock, z = this.rand() - 0.5; let kn = 0; for (let j = 0; j < this.knF.length; j++) kn += this.knF[j].run(z) * K.f[j][2];
@@ -506,7 +548,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       }
       if (this.eq) { let yq = y; for (let j = 0; j < this.eq.length; j++) yq += this.eq[j].run(y) * pf.eq[j][2]; y = yq; }   // ressonâncias do abafador/ponteiras
       if (this.peq) for (let j = 0; j < this.peq.length; j++) y = this.peq[j].run(y);
-      if (pf.edge) fl += this.edgeLp.run(this.edgeHp[1].run(this.edgeHp[0].run(edg))) * pf.edge.g * (pf.shift.manual ? 1 : shiftG);
+      if (pf.edge && !this.oc) fl += this.edgeLp.run(this.edgeHp[1].run(this.edgeHp[0].run(edg))) * pf.edge.g * (pf.shift.manual ? 1 : shiftG);
       if (pf.popPost) y += (popOut + (this.popBody ? this.popBody.run(popOut) * pf.popBody[2] : 0)) * pf.popPost;   // corpo do estouro (~600 Hz)
       y = this.dc.run(this.outLp.run(y)) + fl;
       if (pf.lim) {   // limitador: nos picos abaixa o volume por um instante (sem deformar a onda)

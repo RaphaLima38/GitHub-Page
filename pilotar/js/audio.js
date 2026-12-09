@@ -26,7 +26,7 @@ export const Snd = {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.setTheme(this.theme || 'dia');
-    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=5.2', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
+    try { await ctx.audioWorklet.addModule(new URL('./engine-worklet.js?v=5.3', import.meta.url)); this.worklet = true; } catch (e) { this.worklet = false; }
     for (let k = 0; k < 2; k++) this.chans.push(this.makeChannel(k));
     // ambiente: chuva (chiado largo) e o burburinho do trânsito da cidade ao longe
     const nr = this.noiseSrc(), rb = this.filter('bandpass', 2600, 0.35), rl = this.filter('lowpass', 7000, 0.5);
@@ -52,9 +52,19 @@ export const Snd = {
       const ch = this.chans[k]; if (!ch || ch.profile === d.sound) return;
       if (ch.engine) { ch.engine.disconnect(); ch.engine.port.postMessage({ stop: 1 }); }
       ch.engine = new AudioWorkletNode(this.ctx, ['c63', 'demon'].includes(d.sound) ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 3 + k * 11, profile: d.sound } });
-      ch.engine.connect(ch.eg); ch.profile = d.sound; ch.whineK = d.whine;
+      ch.engine.connect(ch.eg); ch.profile = d.sound; ch.whineK = d.whine; this.feedSom(ch.engine, d.sound);
     });
   },
+  // som próprio gerado por modelo de ciclo (812): parâmetros medidos, baixados uma vez e mandados ao motor
+  somData(sound) {
+    const url = { f812: '../assets/f812-som.json?v=5.3' }[sound]; if (!url) return null;
+    const P = this.somP || (this.somP = {});
+    return P[sound] || (P[sound] = fetch(new URL(url, import.meta.url)).then(r => r.json()).then(J => ({ bands: J.bands, q: J.q, seg: J.seg,
+      bins: J.bins.map(b => { const s = atob(b.w), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+        const v = new Int16Array(u.buffer), w = new Float32Array(v.length); for (let i = 0; i < v.length; i++) w[i] = v[i] / 32767 * b.ws;
+        return { r: b.r, c: b.c, sig: b.sig, P: b.P, w }; }) })).catch(() => null));
+  },
+  feedSom(node, sound) { const p = this.somData(sound); if (p) p.then(o => { if (o) node.port.postMessage({ ocm: o }); }); },
   // ---------------------------------------------------------------- ronco na garagem (motor solto, sem carga do câmbio)
   garage(def) {
     if (!this.ready || !this.worklet) return false;
@@ -66,7 +76,7 @@ export const Snd = {
     if (def) {
       const n = new AudioWorkletNode(this.ctx, ['c63', 'demon'].includes(def.sound) ? 'v8-cross' : 'boxer-six', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: 5, profile: def.sound } });
       const g = this.ctx.createGain(); g.gain.value = 0.9 * this.vol.engine; n.parameters.get('rpm').value = 0; n.parameters.get('load').value = 0;
-      n.connect(g); g.connect(this.bus); this.gar = { n, g };
+      n.connect(g); g.connect(this.bus); this.gar = { n, g }; this.feedSom(n, def.sound);
     }
     this.musicBus.gain.setTargetAtTime(this.musicLevel(), t, 0.4);
     return true;

@@ -2,7 +2,7 @@
 // porta 443, como um site comum, então passa por redes de faculdade e 4G); as mensagens do jogo vão por ele
 // e, quando a rede deixa, os dois aparelhos se ligam direto (WebRTC) para o carro do outro chegar mais rápido.
 // Quem cria a sala recebe um código de 5 letras; a primeira letra diz qual servidor foi usado.
-import { Mqtt } from './mqtt.js?v=5.2';
+import { Mqtt } from './mqtt.js?v=5.3';
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const BROKERS = [

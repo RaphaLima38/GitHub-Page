@@ -2,17 +2,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=5.2';
-import { buildCity4 } from './cidade3d.js?v=5.2';
-import { buildHighway } from './estrada3d.js?v=5.2';
-import { ExhaustFx, sparkTex } from './flames.js?v=5.2';
-import { qmat } from './capota.js?v=5.2';
-import { Sonic } from './sonico.js?v=5.2';
-import { Debris } from './destroco.js?v=5.2';
-import { CarDamage } from './dano.js?v=5.2';
-import * as G from './gfx.js?v=5.2';
-import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=5.2';
-import { fleetDefs } from './frota.js?v=5.2';
+import { rng } from './tracks.js?v=5.3';
+import { buildCity4 } from './cidade3d.js?v=5.3';
+import { buildHighway } from './estrada3d.js?v=5.3';
+import { ExhaustFx, sparkTex } from './flames.js?v=5.3';
+import { qmat } from './capota.js?v=5.3';
+import { Sonic } from './sonico.js?v=5.3';
+import { Debris } from './destroco.js?v=5.3';
+import { CarDamage } from './dano.js?v=5.3';
+import * as G from './gfx.js?v=5.3';
+import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=5.3';
+import { fleetDefs } from './frota.js?v=5.3';
 // pintura com verniz dos carros da frota: a mesma máscara (só a lata pinta; o verniz também só nela)
 const fleetPaint = m => { const p = maskPaint(G.paintMat(m)); p.metalness = m.metalness; p.roughness = m.roughness; p.clearcoatMap = m.roughnessMap; return p; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
