@@ -161,8 +161,9 @@ export class FleetView {
         W.setMatrixAt(nw, _w); W.setVisibleAt(nw, true); nw++;
       }
       // lentes: farol (aceso à noite; LED também de dia), lanterna (à noite e mais forte no freio), setas piscando
-      const hl = C.def.hl, H = HLC[hl], brk = a.brk || 0, sl = a.haz || a.sig === -1, sr = a.haz || a.sig === 1;
-      const lv = { farol: night ? 2.2 : hl === 'led' ? 1.5 : 1, lanterna: brk > 0.2 ? 3.2 : night ? 1.7 : 0.85, setaE: sl && blink ? 3.4 : 0.9, setaD: sr && blink ? 3.4 : 0.9 };
+      // (estacionado: desligado, tudo apagado; só o pisca-alerta do alarme)
+      const hl = C.def.hl, H = HLC[hl], on = !a.park, lit = night && on, brk = on ? a.brk || 0 : 0, sl = a.haz || a.sig === -1, sr = a.haz || a.sig === 1;
+      const lv = { farol: lit ? 2.2 : hl === 'led' && on ? 1.5 : 0.8, lanterna: brk > 0.2 ? 3.2 : lit ? 1.7 : 0.75, setaE: sl && blink ? 3.4 : 0.9, setaD: sr && blink ? 3.4 : 0.9 };
       for (const k in C.lens) {
         const id = C.lens[k], v = lv[k];
         if (L.sgeo[nl] !== id) { L.setGeometryIdAt(nl, id); L.sgeo[nl] = id; }
@@ -171,20 +172,20 @@ export class FleetView {
       }
       // brilhos (vistos de cima): freio/lanterna, setas e faróis
       const Lt = C.lights;
-      if (brk > 0.2 || night) for (const p of Lt.lanterna) glow(p[0], p[1] + 0.05, p[2] - 0.08, brk > 0.2 ? 0.9 : 0.55, brk > 0.2 ? 1.6 : 0.5, 0.04, 0.02);
-      if (a.rev) for (const p of Lt.re) glow(p[0], p[1] + 0.05, p[2] - 0.08, 0.7, 0.9, 0.9, 0.85);
+      if (brk > 0.2 || lit) for (const p of Lt.lanterna) glow(p[0], p[1] + 0.05, p[2] - 0.08, brk > 0.2 ? 0.9 : 0.55, brk > 0.2 ? 1.6 : 0.5, 0.04, 0.02);
+      if (a.rev && on) for (const p of Lt.re) glow(p[0], p[1] + 0.05, p[2] - 0.08, 0.7, 0.9, 0.9, 0.85);
       if ((sl || sr) && blink) {
         const fr = Lt.setaF.length ? Lt.setaF : Lt.farol.map(p => [p[0] * 1.1, p[1] - 0.05, p[2] - 0.05]), bk = Lt.setaT.length ? Lt.setaT : Lt.lanterna;
         for (const p of fr.concat(bk)) if ((p[0] > 0 && sl) || (p[0] < 0 && sr)) glow(p[0], p[1] + 0.05, p[2] + Math.sign(p[2]) * 0.08, 0.8, 1.7, 0.75, 0.08);
       }
-      if (night) {
+      if (lit) {
         for (const p of Lt.farol) glow(p[0], p[1] + 0.05, p[2] + 0.12, 1.1, 1.2 * H[0], 1.2 * H[1], 1.2 * H[2]);
         if (this.beam) {   // facho no chão (halógeno amarelado e mais curto; LED e xenônio brancos e mais longos)
           const Lb = hl === 'halogen' ? 11 : 14, k = hl === 'halogen' ? 0.26 : 0.3, zf = C.max[2];
           _w.compose(_v.set(0, 0.07, zf + Lb / 2 - 0.4), _qs.identity(), _p.set(C.size[0] * 2.2, 1, Lb)).premultiply(_m);
           this.beam.setMatrixAt(n, _w); this.beam.setColorAt(n, _c.setRGB(k * H[0], k * H[1], k * H[2]));
         }
-      }
+      } else if (this.beam) { this.beam.setMatrixAt(n, _w.makeScale(0, 0, 0)); }   // (sem facho)
       if (this.blob) { _w.compose(_v.set(a.x - ox, (a.z || 0) + 0.03, a.y), _q.setFromAxisAngle(AY, Math.PI / 2 - a.h), _p.set(C.size[0] + 0.4, 1, C.size[2] + 0.6)); this.blob.setMatrixAt(n, _w); }
       n++;
     }

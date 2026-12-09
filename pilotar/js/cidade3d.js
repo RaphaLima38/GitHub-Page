@@ -927,7 +927,7 @@ export function buildCity4(W, T, helpers) {
     for (const [m, i] of src._ins || []) {
       if (!t.group || m.parent !== t.group) continue;
       const mm = new THREE.Matrix4(); m.getMatrixAt(i, mm);
-      parts.push({ geo: m.geometry, mat: m.material, m: mm, col: m.instanceColor ? new THREE.Color().fromArray(m.instanceColor.array, i * 3) : null });
+      parts.push({ geo: m.geometry, mat: m.material, m: mm, col: m.instanceColor ? new THREE.Color().fromArray(m.instanceColor.array, i * 3) : null, soft: m.material === M.crown || m.material === M.palm });
       m.setMatrixAt(i, ZERO); m.instanceMatrix.needsUpdate = true;
     }
     if (src.L && W.lampSys) W.lampSys.kill(src.L);

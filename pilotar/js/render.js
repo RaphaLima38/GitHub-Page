@@ -760,7 +760,7 @@ class Smoke {
   constructor(scene, q, th, camera) {
     const [max, rate] = SMOKE_Q[q] || SMOKE_Q.medio;
     Object.assign(this, { max, rate, mk: 85 / rate, n: 0, t: 0, frame: 0, cam: camera, wheels: new WeakMap(), grid: new Map(), cars: [] });
-    this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'seed', 'tr', 'ao', 'dust', 'gz']
+    this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'seed', 'tr', 'ao', 'dust', 'gz', 'stm']
       .map(k => (this[k] = new Float32Array(max)));
     this.key = new Uint32Array(max);
     const sd = new THREE.Vector3(...th.sunDir).normalize(); this.sun = [sd.x, sd.z, sd.y]; this.dark = !!th.lamps;   // sol em coordenadas da física (x, y, altura)
@@ -888,7 +888,7 @@ void main() {
     mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.matrixAutoUpdate = false; mesh.visible = false;
     scene.add(mesh);
   }
-  spawn(x, y, z, vx, vy, vz, s0, m, heat, dust) {
+  spawn(x, y, z, vx, vy, vz, s0, m, heat, dust, steam) {
     let i = this.n;
     if (i >= this.max) {              // cheio: troca o bocado mais velho de uma pequena amostra
       let best = -1; i = 0;
@@ -897,7 +897,7 @@ void main() {
     this.x[i] = x; this.y[i] = y; this.z[i] = z; this.gz[i] = this.gzNow || 0; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
     this.age[i] = 0; this.life[i] = (8 + Math.random() * 8) * (dust ? 0.6 : 1); this.s0[i] = s0; this.ent[i] = 0; this.m[i] = Math.min(0.95, m * this.mk);
     this.heat[i] = heat; this.rot[i] = Math.random() * 6.283; this.spin[i] = (Math.random() - 0.5) * 0.9; this.gk[i] = 0.8 + Math.random() * 0.45;
-    this.seed[i] = Math.random() * 7; this.sz[i] = s0; this.al[i] = 0; this.tr[i] = 1; this.ao[i] = 1; this.dust[i] = dust ? 1 : 0;
+    this.seed[i] = Math.random() * 7; this.sz[i] = s0; this.al[i] = 0; this.tr[i] = 1; this.ao[i] = 1; this.dust[i] = dust ? 1 : 0; this.stm[i] = steam ? 1 : 0;
   }
   kill(i) { const l = --this.n; if (i !== l) for (const a of this.arrs) a[i] = a[l]; }
   // roda i: 0/1 = dianteira esq./dir., 2/3 = traseira esq./dir. (x à frente, y à esquerda)
@@ -1045,13 +1045,14 @@ void main() {
     G.clear();
     for (let i = 0; i < n; i++) {
       const sz = this.sz[i], L = 0.7 * sz, v = this.al[i] * 0.6 * L * L * 0.52 / (HC * HC * VC);
-      if (v < 1e-4) continue;
+      if (v < 1e-4 || this.stm[i]) continue;   // (vapor: fino, não faz sombra)
       const ix = Math.floor(X[i] / HC), iy = Math.floor(Y[i] / HC), iz = Math.floor(Z[i] / VC);
       if (sz < 3) add(key(ix, iy, iz), v);
       else { add(key(ix, iy, iz), v * 0.4); for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) add(key(ix + a, iy + b, iz + c), v * 0.1); }
     }
     const [sx, sy, sz] = this.sun, ST = 1.3;
     for (let i = this.frame & 1; i < n; i += 2) {
+      if (this.stm[i]) { this.tr[i] = this.ao[i] = 1; continue; }   // (vapor: sempre claro)
       let tau = 0, up = 0;
       for (let k = 0; k < 6; k++) {
         const d = (k + 0.5) * ST;

@@ -45,6 +45,11 @@ export class CarDamage {
       m.reg[i] = r;
     }
     this.hz0 = hz0;
+    // perfil do teto ao longo do carro (para os destroços baterem na forma de verdade: destroco.js)
+    { const nb = 12, dz = (b.max.z - b.min.z) / (nb - 1), top = new Array(nb).fill(0);
+      for (const m of this.M) for (let i = 0; i < m.reg.length; i++) { const k = Math.round((m.p0[i * 3 + 2] - b.min.z) / dz); if (m.p0[i * 3 + 1] > top[k]) top[k] = m.p0[i * 3 + 1]; }
+      for (let k = 0; k < nb; k++) if (!top[k]) top[k] = top[k - 1] || 0.8;
+      this.car.prof = { z0: b.min.z, dz, top, max: b.max.y }; }
     // onde ficam as rodas (para desalinhar na batida)
     this.wheels = v.pivots.map(p => ({ p, x: p.steer.position.x, z: p.steer.position.z }));
     this.car.onHit = (px, py, nx, ny, vn, shape) => this.hit(px, py, nx, ny, vn, shape);
@@ -67,12 +72,12 @@ export class CarDamage {
     if (this.hang) { const g = this.hang; g.ph += dt * (4 + c.speed * 0.3); g.cur = g.a + Math.sin(g.ph) * Math.min(0.08, c.speed * 0.004); this.writeR(g.r); }
     // mecânica: força do motor e vapor do radiador
     c.pw = 1 - Math.min(0.6, Math.max(0, this.front - 0.12) * 1.3);
-    if (this.front > 0.28 && this.smoke) {
+    if (this.front > 0.28 && this.smoke && !c.tb) {   // vapor do radiador: sai por cima do capô, fino e claro, e sobe
       this.st -= dt;
       if (this.st <= 0) {
-        this.st = 0.07 / Math.min(1, this.front); const ch = Math.cos(c.h), sh = Math.sin(c.h), f = this.cz + this.hl * 0.55;
-        this.smoke.gzNow = c.gh ? c.gh[0] : c.z || 0;
-        this.smoke.spawn(c.x + ch * f + (Math.random() - 0.5) * 0.4 * sh, c.y + sh * f - (Math.random() - 0.5) * 0.4 * ch, (c.z || 0) + 0.9, c.vx * 0.6 + (Math.random() - 0.5), c.vy * 0.6 + (Math.random() - 0.5), 1.2 + Math.random(), 0.35 + Math.random() * 0.3, 0.5, 0, false);
+        this.st = 0.11 / Math.min(1, this.front); const ch = Math.cos(c.h), sh = Math.sin(c.h), f = this.cz + this.hl * 0.6, sd = (Math.random() - 0.5) * this.hw;
+        this.smoke.gzNow = c.gh ? (c.gh[0] + c.gh[1]) / 2 : c.z || 0;
+        this.smoke.spawn(c.x + ch * f + sd * sh, c.y + sh * f - sd * ch, this.H * 0.72 + 0.15, c.vx * 0.7 + (Math.random() - 0.5) * 0.6, c.vy * 0.7 + (Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.6, 0.55 + Math.random() * 0.35, 0.3, 1, false, true);
       }
     }
     return wrote;

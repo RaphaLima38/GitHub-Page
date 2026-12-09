@@ -307,7 +307,9 @@ function smash(c, o, px, py, nx, ny, vn, sc) {
   c.impulse(px, py, -dv * M * nx, -dv * M * ny, c.s.iz * 2.5);
   if (c.onHit) c.onHit(px, py, nx, ny, Math.min(vn, dv * 2.5 + 2), o.kind === 'banco' ? 'wall' : 'pole');   // (o poste cedeu: amassa menos que parede)
   const fx = world.cityFx, parts = fx && fx.breakProp && o.src ? fx.breakProp(o.src) : null, [cmK, snd, roll] = SMASH[o.kind] || [0.5, 'wall', 1.5];
-  if (parts && world.debris) { const vo = (vn - dv) * 1.15 + 1; world.debris.spawn(parts, { m, kind: o.kind, cmK, roll, p: [px, py, (c.z || 0) + 0.55], pv: [nx * vo, ny * vo, vo * 0.05] }); }
+  // (o pé sai bem mais rápido que o carro, como numa batida quase elástica de coisa leve; o carro que bateu não esbarra
+  // nele de novo no primeiro instante)
+  if (parts && world.debris) { const vo = (vn - dv) * 1.5 + 1.5; world.debris.spawn(parts, { m, kind: o.kind, cmK, roll, p: [px, py, (c.z || 0) + 0.55], pv: [nx * vo, ny * vo, vo * 0.05], ign: c, ignT: 0.18 }); }
   const p0 = state.cars[0], d = p0 ? Math.hypot(p0.x - px, p0.y - py) : 0, k = sc === false ? Math.max(0, 1 - d / 60) : 1;
   if (k > 0) Snd.hit(Math.min(14, vn) * k, snd);
   if (sc !== false) { world.shake = Math.min(1.2, vn * 0.05); buzz(Math.min(60, vn * 4)); if (sc) sc.crash(); }
