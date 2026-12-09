@@ -2,16 +2,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { rng } from './tracks.js?v=4.9';
-import { buildCity4 } from './cidade3d.js?v=4.9';
-import { buildHighway } from './estrada3d.js?v=4.9';
-import { ExhaustFx } from './flames.js?v=4.9';
-import { Sonic } from './sonico.js?v=4.9';
-import { Debris } from './destroco.js?v=4.9';
-import { CarDamage } from './dano.js?v=4.9';
-import * as G from './gfx.js?v=4.9';
-import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=4.9';
-import { fleetDefs } from './frota.js?v=4.9';
+import { rng } from './tracks.js?v=5.0';
+import { buildCity4 } from './cidade3d.js?v=5.0';
+import { buildHighway } from './estrada3d.js?v=5.0';
+import { ExhaustFx, sparkTex } from './flames.js?v=5.0';
+import { qmat } from './capota.js?v=5.0';
+import { Sonic } from './sonico.js?v=5.0';
+import { Debris } from './destroco.js?v=5.0';
+import { CarDamage } from './dano.js?v=5.0';
+import * as G from './gfx.js?v=5.0';
+import { loadFleet, heroModel, maskPaint } from './frota3d.js?v=5.0';
+import { fleetDefs } from './frota.js?v=5.0';
 // pintura com verniz dos carros da frota: a mesma máscara (só a lata pinta; o verniz também só nela)
 const fleetPaint = m => { const p = maskPaint(G.paintMat(m)); p.metalness = m.metalness; p.roughness = m.roughness; p.clearcoatMap = m.roughnessMap; return p; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -262,6 +263,7 @@ export class World {
     // destroços do cenário (cidade): o que a batida arranca cai e rola
     this.debris = new Debris(S, T.ground ? (x, y, z) => T.ground(x, y, z) : () => 0, this.smoke);   // (também as peças dos carros)
     if (this.debris) this.debris.onImpact = (b, v, x, y) => { if (this.onDebris) this.onDebris(b, v, x, y); };
+    this.sparks = new Sparks(S, T.ground ? (x, y, z) => T.ground(x, y, z) : () => 0, Q.r >= 2 ? 220 : 120);   // faíscas da lata raspando
     // pós-processamento (Alta e Ultra): brilho de dia só nos reflexos fortes do sol na lataria e nas poças, à noite nas luzes
     if (this.post) this.post.setGrade(G.gradeKey(T.theme, th), th.bloom || 0.3, th.bloom ? 0.92 : 5);
     this.cam.init = false;
@@ -458,8 +460,8 @@ export class World {
     // cada parte rígida é um desenho só (a garagem continua com o modelo original)
     G.mergeRigid(model); G.shadowProxy(model);
     for (const p of pivots) { const st = new Set([p.spin]); G.mergeRigid(p.spin); G.mergeRigid(p.steer, st); G.shadowProxy(p.spin); G.shadowProxy(p.steer, st); }
-    const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null };
-    v.dmg = new CarDamage(v, d, { debris: this.debris, smoke: this.smoke });   // amassa, solta peça (dano.js)
+    const v = { root, body, pivots, car, brakeMeshes: brakes, exhaust: null, cs };
+    v.dmg = new CarDamage(v, d, { debris: this.debris, smoke: this.smoke, sparks: this.sparks });   // amassa, solta peça (dano.js)
     // chamas do escape (jato animado, faíscas e clarão à noite)
     const outs = (Array.isArray(L.exhaust[0]) ? L.exhaust : [L.exhaust]).map(e => new THREE.Vector3(e[0], e[1], -car.s.b - e[2]));
     v.fx = new ExhaustFx(this.scene, root, outs, { q: this.q, n: this.Q.flames, night: !!(this.theme.lamps || this.T.theme === 'noite' || this.T.theme === 'tunel'), size: outs.length > 1 ? 0.85 : 1.15 });
@@ -486,23 +488,28 @@ export class World {
   syncCar(v, dt) {
     const c = v.car;
     if (v.dmg) v.dmg.update(dt);
-    v.root.position.set(c.x, 0, c.y); v.root.rotation.y = Math.PI / 2 - c.h;
-    // relevo: a raiz fica no plano do chão sob o carro (no pulo a sombra fica lá embaixo); a carroceria sobe/desce e
-    // inclina com o que sobra da suspensão; cada roda acompanha o seu canto
-    let gy = 0, hy = 0, hp = 0, hr = 0;
-    if (c.gh && c.wz) {
-      const g = c.gh, t = (c.s.tw || 1.6) / 2; gy = (g[0] + g[1] + g[2] + g[3]) / 4;
-      v.root.rotation.order = 'YXZ'; v.root.rotation.x = -Math.atan(c.slp); v.root.rotation.z = -Math.atan(c.sll);
-      hy = c.z + (c.dz0 || 0) - gy; hp = -Math.atan(c.pit - c.slp); hr = -Math.atan(c.rol - c.sll);
-      for (const p of v.pivots) { const i = (p.front ? 0 : 2) + (p.left ? 1 : 0), lx = i < 2 ? c.s.a : -c.s.b, ly = i & 1 ? -t : t;
-        p.steer.position.y = p.y0 + clamp(c.wz[i] + c.dzw[i] - (gy + lx * c.slp + ly * c.sll), -0.12, 3); }
+    let gy = c.z || 0;
+    if (c.tb || c.tq) this.tumbleCar(v, c);   // capotando: o carro inteiro gira (capota.js)
+    else {
+      if (v.tbw) { v.tbw = false; v.root.rotation.set(0, 0, 0); if (v.cs) v.cs.visible = true; for (const p of v.pivots) p.steer.position.y = p.y0; }
+      v.root.position.set(c.x, 0, c.y); v.root.rotation.y = Math.PI / 2 - c.h;
+      // relevo: a raiz fica no plano do chão sob o carro (no pulo a sombra fica lá embaixo); a carroceria sobe/desce e
+      // inclina com o que sobra da suspensão; cada roda acompanha o seu canto
+      let hy = 0, hp = 0, hr = 0; gy = 0;
+      if (c.gh && c.wz) {
+        const g = c.gh, t = (c.s.tw || 1.6) / 2; gy = (g[0] + g[1] + g[2] + g[3]) / 4;
+        v.root.rotation.order = 'YXZ'; v.root.rotation.x = -Math.atan(c.slp); v.root.rotation.z = -Math.atan(c.sll);
+        hy = c.z + (c.dz0 || 0) - gy; hp = -Math.atan(c.pit - c.slp); hr = -Math.atan(c.rol - c.sll);
+        for (const p of v.pivots) { const i = (p.front ? 0 : 2) + (p.left ? 1 : 0), lx = i < 2 ? c.s.a : -c.s.b, ly = i & 1 ? -t : t;
+          p.steer.position.y = p.y0 + clamp(c.wz[i] + c.dzw[i] - (gy + lx * c.slp + ly * c.sll), -0.12, 3); }
+      }
+      v.root.position.y = gy; v.body.position.y = hy;
+      // balanço da carroceria (inclina na curva, mergulha na freada)
+      // (graus por g de cada carro, um pouco exagerado para aparecer de cima; ax/ay já vêm da suspensão com mola e amortecedor)
+      const su = c.s.susp || [1.8, 0.6, 1.5, 1.0], kd = Math.PI / 180 / 9.81 * 1.6;
+      v.sx = (v.sx || 0) + (-clamp(c.ax || 0, -15, 15) * su[3] * kd - (v.sx || 0)) * Math.min(1, dt * 14); v.body.rotation.x = v.sx + hp;
+      v.sz = (v.sz || 0) + (-c.ay * su[2] * kd - (v.sz || 0)) * Math.min(1, dt * 14); v.body.rotation.z = v.sz + hr;
     }
-    v.root.position.y = gy; v.body.position.y = hy;
-    // balanço da carroceria (inclina na curva, mergulha na freada)
-    // (graus por g de cada carro, um pouco exagerado para aparecer de cima; ax/ay já vêm da suspensão com mola e amortecedor)
-    const su = c.s.susp || [1.8, 0.6, 1.5, 1.0], kd = Math.PI / 180 / 9.81 * 1.6;
-    v.sx = (v.sx || 0) + (-clamp(c.ax || 0, -15, 15) * su[3] * kd - (v.sx || 0)) * Math.min(1, dt * 14); v.body.rotation.x = v.sx + hp;
-    v.sz = (v.sz || 0) + (-c.ay * su[2] * kd - (v.sz || 0)) * Math.min(1, dt * 14); v.body.rotation.z = v.sz + hr;
     for (const p of v.pivots) {
       if (p.front) p.steer.rotation.y = -c.delta; else if (p.toe) p.steer.rotation.y = p.toe;
       if (p.bend) p.steer.rotation.z = p.bend;   // (roda entortada na batida)
@@ -514,11 +521,21 @@ export class World {
       const b = v.beam, U = this.hlU, ch = Math.cos(c.h), sh = Math.sin(c.h), P = U.uHp.value, D = U.uHd.value, C = U.uHc.value;
       for (let k = 0; k < 3; k++) {
         const lx = k < 2 ? (k ? -b.xo : b.xo) : 0, lz = k < 2 ? b.zf : b.zr, x = c.x + lx * sh + lz * ch, z = c.y - lx * ch + lz * sh;
-        if (k < 2) { P[b.i + k].set(x, b.H.near, z, b.H.R); D[b.i + k].set(ch, b.H.sp, sh, 0.3); C[b.i + k].copy(b.gc).setW(gy); if (v.hlOff && v.hlOff[k]) C[b.i + k].set(0, 0, 0, gy); }
+        if (k < 2) { P[b.i + k].set(x, b.H.near, z, b.H.R); D[b.i + k].set(ch, b.H.sp, sh, 0.3); C[b.i + k].copy(b.gc).setW(gy); if (v.hlOff && v.hlOff[k] || v.tbw) C[b.i + k].set(0, 0, 0, gy); }
         else { b.tl += ((br ? 1 : 0.3) - b.tl) * Math.min(1, dt * 14); P[b.i + k].set(x, 0.02, z, 3.4); D[b.i + k].set(-ch, 0.35, -sh, b.bw * 0.45); C[b.i + k].set(3.4 * b.tl, 0.15 * b.tl, 0.05 * b.tl, gy); }
       }
     }
     v.fx.update(dt, c);
+  }
+  // carro capotando: a raiz vai para a origem do modelo (chão sob o centro de massa, com o carro em pé) girada pelo
+  // quatérnio da física (x frente, y esquerda, z cima) passado para o three (x direita, y cima, z frente; y↔z do jogo)
+  tumbleCar(v, c) {
+    const m = qmat(c.tb ? c.tb.q : c.tq, this._tq || (this._tq = [])), h = c.s.h, cz = c.tb ? c.tb.cz : c.tcz;
+    v.root.position.set(c.x - m[2] * h, cz - m[8] * h, c.y - m[5] * h);
+    TB.makeBasis(TV[0].set(-m[1], -m[7], -m[4]), TV[1].set(m[2], m[8], m[5]), TV[2].set(m[0], m[6], m[3]));
+    v.root.quaternion.setFromRotationMatrix(TB);
+    v.body.position.y = c.dz0 || 0; v.body.rotation.set(0, 0, 0); v.sx = v.sz = 0;
+    if (!v.tbw) { v.tbw = true; if (v.cs) v.cs.visible = false; for (const p of v.pivots) p.steer.position.y = p.y0 - 0.08; }   // (rodas penduradas)
   }
 
   // ------------------------------------------------------------ câmera e quadro
@@ -756,11 +773,46 @@ function smokeBox(lx, ly, z, cx, hx, hy, z0, z1, r) {
 }
 const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+const TB = new THREE.Matrix4(), TV = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+// faíscas no mundo (lata raspando no chão ou no muro): x, y no chão do jogo, z altura
+class Sparks {
+  constructor(S, ground, n) {
+    this.g = ground; this.N = n; this.i = 0; this.live = 0;
+    const g = new THREE.BufferGeometry(); this.pos = new Float32Array(n * 3).fill(-99); this.col = new Float32Array(n * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    this.pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.13, map: sparkTex(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.pts.frustumCulled = false; S.add(this.pts);
+    this.p = Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 1, m: 1, gz: 0 }));
+  }
+  emit(x, y, z, vx, vy, n, glass = false) {   // (glass: cacos de vidro, brilho branco que fica mais no chão)
+    const gz = this.g(x, y, z + 0.5);
+    for (let k = 0; k < n; k++) {
+      const s = this.p[this.i = (this.i + 1) % this.N], a = Math.random() * 6.283, sp = 1.5 + Math.random() * 4;
+      s.x = x; s.y = y; s.z = Math.max(z, gz + 0.03); s.vx = vx + Math.cos(a) * sp; s.vy = vy + Math.sin(a) * sp; s.vz = 1 + Math.random() * 3; s.t = 0; s.m = glass ? 0.8 + Math.random() * 1.2 : 0.25 + Math.random() * 0.45; s.gz = gz; s.gl = glass;
+    }
+    this.live = 1;
+  }
+  update(dt) {
+    if (!this.live) return;
+    let any = 0; const P = this.pos, C = this.col;
+    for (let k = 0; k < this.N; k++) {
+      const s = this.p[k], i3 = k * 3; if (s.t >= s.m) { P[i3 + 1] = -99; continue; }
+      any = 1; s.t += dt; s.vz -= 9.8 * dt; const dr = 1 - 2 * dt; s.vx *= dr; s.vy *= dr;
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      if (s.z < s.gz + 0.02) { s.z = s.gz + 0.02; s.vz *= -0.35; s.vx *= 0.6; s.vy *= 0.6; }
+      const u = s.t / s.m, e = (1 - u) * (1 - u) * 1.8;
+      P[i3] = s.x; P[i3 + 1] = s.z; P[i3 + 2] = s.y;
+      if (s.gl) { const f = (0.35 + 0.65 * Math.abs(Math.sin(s.t * 23 + k))) * (1 - u) * 0.9; C[i3] = f; C[i3 + 1] = f; C[i3 + 2] = f * 1.1; }   // (cintila)
+      else { C[i3] = e; C[i3 + 1] = e * (0.6 - u * 0.35); C[i3 + 2] = e * 0.18 * (1 - u); }
+    }
+    const a = this.pts.geometry.attributes; a.position.needsUpdate = a.color.needsUpdate = true; this.live = any;
+  }
+}
 class Smoke {
   constructor(scene, q, th, camera) {
     const [max, rate] = SMOKE_Q[q] || SMOKE_Q.medio;
     Object.assign(this, { max, rate, mk: 85 / rate, n: 0, t: 0, frame: 0, cam: camera, wheels: new WeakMap(), grid: new Map(), cars: [] });
-    this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'seed', 'tr', 'ao', 'dust', 'gz']
+    this.arrs = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 's0', 'ent', 'm', 'heat', 'rot', 'spin', 'gk', 'sz', 'al', 'seed', 'tr', 'ao', 'dust', 'gz', 'stm']
       .map(k => (this[k] = new Float32Array(max)));
     this.key = new Uint32Array(max);
     const sd = new THREE.Vector3(...th.sunDir).normalize(); this.sun = [sd.x, sd.z, sd.y]; this.dark = !!th.lamps;   // sol em coordenadas da física (x, y, altura)
@@ -888,7 +940,7 @@ void main() {
     mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.matrixAutoUpdate = false; mesh.visible = false;
     scene.add(mesh);
   }
-  spawn(x, y, z, vx, vy, vz, s0, m, heat, dust) {
+  spawn(x, y, z, vx, vy, vz, s0, m, heat, dust, steam) {
     let i = this.n;
     if (i >= this.max) {              // cheio: troca o bocado mais velho de uma pequena amostra
       let best = -1; i = 0;
@@ -897,7 +949,7 @@ void main() {
     this.x[i] = x; this.y[i] = y; this.z[i] = z; this.gz[i] = this.gzNow || 0; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
     this.age[i] = 0; this.life[i] = (8 + Math.random() * 8) * (dust ? 0.6 : 1); this.s0[i] = s0; this.ent[i] = 0; this.m[i] = Math.min(0.95, m * this.mk);
     this.heat[i] = heat; this.rot[i] = Math.random() * 6.283; this.spin[i] = (Math.random() - 0.5) * 0.9; this.gk[i] = 0.8 + Math.random() * 0.45;
-    this.seed[i] = Math.random() * 7; this.sz[i] = s0; this.al[i] = 0; this.tr[i] = 1; this.ao[i] = 1; this.dust[i] = dust ? 1 : 0;
+    this.seed[i] = Math.random() * 7; this.sz[i] = s0; this.al[i] = 0; this.tr[i] = 1; this.ao[i] = 1; this.dust[i] = dust ? 1 : 0; this.stm[i] = steam ? 1 : 0;
   }
   kill(i) { const l = --this.n; if (i !== l) for (const a of this.arrs) a[i] = a[l]; }
   // roda i: 0/1 = dianteira esq./dir., 2/3 = traseira esq./dir. (x à frente, y à esquerda)
@@ -1045,13 +1097,14 @@ void main() {
     G.clear();
     for (let i = 0; i < n; i++) {
       const sz = this.sz[i], L = 0.7 * sz, v = this.al[i] * 0.6 * L * L * 0.52 / (HC * HC * VC);
-      if (v < 1e-4) continue;
+      if (v < 1e-4 || this.stm[i]) continue;   // (vapor: fino, não faz sombra)
       const ix = Math.floor(X[i] / HC), iy = Math.floor(Y[i] / HC), iz = Math.floor(Z[i] / VC);
       if (sz < 3) add(key(ix, iy, iz), v);
       else { add(key(ix, iy, iz), v * 0.4); for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) add(key(ix + a, iy + b, iz + c), v * 0.1); }
     }
     const [sx, sy, sz] = this.sun, ST = 1.3;
     for (let i = this.frame & 1; i < n; i += 2) {
+      if (this.stm[i]) { this.tr[i] = this.ao[i] = 1; continue; }   // (vapor: sempre claro)
       let tau = 0, up = 0;
       for (let k = 0; k < 6; k++) {
         const d = (k + 0.5) * ST;

@@ -7,7 +7,7 @@
 // Via Expressa elevada a 8 m cruzando de leste a oeste, com trevo na Av. Central. Semente fixa: a mesma cidade
 // em qualquer aparelho (também no online). Metros; x para a direita, y para baixo (como as outras pistas).
 
-import { makeTraffic } from './transito.js?v=4.9';
+import { makeTraffic } from './transito.js?v=5.0';
 const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -887,11 +887,11 @@ function buildBase(opts = {}) {
   // o que quebra numa batida: src (o objeto que o desenho usa), brk (velocidade de batida que quebra, m/s), m (massa, kg)
   const brk = (o, src, v, m) => Object.assign(o, { src, brk: v, m });
   for (const l of P.lamps) brk(circ(l.x, l.y, 0.16, l.z - 1, l.z + 6, 'poste'), l, 8, 260);
-  for (const l of P.lights) brk(circ(l.x, l.y, 0.2, l.z - 1, l.z + 5.5, 'semaforo'), l, 10, 320);
+  for (const l of P.lights) brk(circ(l.x, l.y, 0.14, l.z - 1, l.z + 5.5, 'semaforo'), l, 10, 320);
   for (const l of P.stops) brk(circ(l.x, l.y, 0.06, l.z - 1, l.z + 2.5, 'placa'), l, 1.5, 18);
-  for (const t of P.trees) { const s = t[2]; brk(circ(t[0], t[1], 0.28 + 0.2 * s, -4, 8, 'arvore'), t, t[3] === 2 ? 8 + 6 * s : 3 + 15 * s * s, (t[3] === 2 ? 220 : 420) * s * s * s); }   // (árvore grande só cai muito rápido)
+  for (const t of P.trees) { const s = t[2]; brk(circ(t[0], t[1], (t[3] === 2 ? 0.25 : 0.32) * s + 0.04, -4, 8, 'arvore'), t, t[3] === 2 ? 8 + 6 * s : 3 + 15 * s * s, (t[3] === 2 ? 220 : 420) * s * s * s); }   // (árvore grande só cai muito rápido)
   // (estacionados: são do trânsito; ver transito.js)
-  for (const b of P.benches) brk(box(b.x, b.y, 0.9, 0.3, b.a, -1, 1, 'banco'), b, 3, 70);
+  for (const b of P.benches) brk(box(b.x, b.y, 0.9, 0.23, b.a, -1, 1, 'banco'), b, 3, 70);
   circ(1000, 1420, 11, -1, 3, 'chafariz');
   // pilares do viaduto (no canteiro central quando passa em cima de avenida; nunca no meio da rua de baixo)
   const pillars = [];

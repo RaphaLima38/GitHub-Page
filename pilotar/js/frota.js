@@ -2,7 +2,7 @@
 // CC BY 4.0, separado em carros, com o tamanho de verdade, texturas num atlas e a pintura recolorível).
 // Cada um tem física própria (motor, câmbio, suspensão, pneus), som, tipo de farol e cores. O trânsito inteiro é
 // desenhado em poucas chamadas à placa de vídeo (um "lote" para as carrocerias, um para as rodas e um para as lentes).
-import { withCompound } from './physics.js?v=4.9';
+import { withCompound } from './physics.js?v=5.0';
 
 // ---------------------------------------------------------------- ficha de cada carro
 // tq: torque máximo (N·m) e giro; cv: potência e giro; hi: corte. Curva de 4 cilindros aspirado.

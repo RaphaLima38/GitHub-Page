@@ -5,6 +5,7 @@
 // Pneus com temperatura (superfície e miolo) e desgaste opcional: frio escorrega, na janela ideal agarra,
 // superaquecido perde aderência e solta fumaça. Assistências: controle de tração, ESP e ABS por modo.
 
+import { tumbleStep, tumbleStart } from './capota.js?v=5.0';
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const G = 9.81, AMB = 28, KT = 260000;                              // gravidade, temperatura do ar/asfalto (°C)
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -205,6 +206,7 @@ export class Car {
   }
   // põe o carro no chão (largada, volta para a rua): altura e inclinação do chão, suspensão parada
   settle(z) {
+    this.tb = null; this.flipped = false;   // (de volta ao chão: sai do capotamento)
     if (!this.ground) return;
     if (z != null) this.z = z;
     const S = this.s, L = S.a + S.b, h = this.wheelGround(true), mw = S.m * 0.028;
@@ -256,6 +258,8 @@ export class Car {
     const Ip = m * (0.42 * L) ** 2, Ir = m * 0.3;
     this.vz += (Fz / m - G) * dt; this.z += this.vz * dt;
     this.vpit += Mp / Ip * dt; this.pit += this.vpit * dt; this.vrol += Mr / Ir * dt; this.rol += this.vrol * dt;
+    // tombou além do que a suspensão segura, ainda girando: capota
+    if (this.canRoll && (Math.abs(this.rol) > 0.45 && this.rol * this.vrol > 0 && Math.abs(this.vrol) > 1.5 || Math.abs(this.pit) > 0.52 && this.pit * this.vpit > 0 && Math.abs(this.vpit) > 1.5)) { tumbleStart(this); return; }
     this.pit = clamp(this.pit, -0.6, 0.6); this.rol = clamp(this.rol, -0.5, 0.5);
     // carga de cada eixo em relação à parada (0 = no ar), filtrada pela relaxação do pneu (~0,35 m rodados)
     const sF = (m * S.b / L + 2 * mw) * G, sR = (m * S.a / L + 2 * mw) * G, kr = 1 - Math.exp(-dt * Math.max(14, Math.hypot(this.vx, this.vy) / 0.35));
@@ -421,6 +425,7 @@ export class Car {
   }
 
   step(dt, locked = false) {
+    if (this.tb) { tumbleStep(this, dt); return; }   // capotando (capota.js)
     const S = this.s, inp = this.input, c = Math.cos(this.h), s = Math.sin(this.h);
     let [vx, vy] = this.body();
     const spd = Math.hypot(vx, vy), L = S.a + S.b, W = S.m * G, mu = S.mu * this.surface, A = this.aid;
