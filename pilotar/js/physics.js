@@ -5,7 +5,7 @@
 // Pneus com temperatura (superfície e miolo) e desgaste opcional: frio escorrega, na janela ideal agarra,
 // superaquecido perde aderência e solta fumaça. Assistências: controle de tração, ESP e ABS por modo.
 
-import { tumbleStep, tumbleStart } from './capota.js?v=4.9';
+import { tumbleStep, tumbleStart } from './capota.js?v=5.0';
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const G = 9.81, AMB = 28, KT = 260000;                              // gravidade, temperatura do ar/asfalto (°C)
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
