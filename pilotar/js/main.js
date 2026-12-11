@@ -926,7 +926,7 @@ const paintIdx = d => { const v = opt.paints[d.id] || 0; return v === -1 ? -1 : 
 const paintOf = (d, i = paintIdx(d)) => ({ c: i === -1 ? (opt.custom[d.id] || '#2f6fd6') : d.paints[i][1], f: opt.fin[d.id] || null });
 const paintName = d => { const i = paintIdx(d), f = FINISH[opt.fin[d.id]]; return (i === -1 ? 'Personalizada ' + (opt.custom[d.id] || '#2f6fd6') : d.paints[i][0]) + (f ? ' · ' + f[0].toLowerCase() : ''); };
 const PAL = ['#f4f4f2', '#c9ccd0', '#8a8f96', '#4a4e55', '#16171a', '#e3c79a', '#7a5233', '#b0121b', '#e8361f', '#ff7a1a', '#f2c200', '#d9e021', '#6fbf2a', '#1e7a3c', '#1f9e8f', '#2ec4e6', '#2f6fd6', '#16307a', '#5a2ca0', '#b23aa8', '#ff5c9a', '#8c1d3a', '#c4b28a', '#3d4a2c'];
-const okCol = c => typeof c === 'number' ? c : typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null;
+const okCol = c => typeof c === 'number' ? (Number.isFinite(c) ? c : null) : typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null;
 function garageShow() { const d = CARS[ui.gi]; world.showCar(d, paintOf(d)); garageFill(); }
 function garageFill() {
   const d = CARS[ui.gi], pi = paintIdx(d);
@@ -1115,9 +1115,29 @@ $('onCode').addEventListener('input', e => { e.target.value = e.target.value.toU
 Net.on.status = (t, k) => { onStatus(t, k); if (ui.scr === 'play') syncModes(); };
 Net.on.open = () => { hello(); syncModes(); };
 Net.on.close = () => { state.peer = null; if (state.online && state.rem) hideRemote(state.phase === 'race' || state.phase === 'count' ? 'CONEXÃO PERDIDA' : ''); syncModes(); };
+// o servidor do online é público: qualquer um pode mandar mensagem na sala, então só aceita números de verdade e dentro do razoável
+const fin = v => typeof v === 'number' && Number.isFinite(v);
+const num = (v, lo, hi, d = 0) => fin(v) ? Math.min(hi, Math.max(lo, v)) : d;
+const nums = (a, n) => Array.isArray(a) && (n == null || a.length === n) && a.every(fin);
+const S_NUM = { r: 50, d: 2, rpm: 20000, g: 12, th: 1, sp: 1, sr: 10, sf: 10, pop: 10, su: 2, ax: 200, ay: 200, sc: 1e9, lap: 999, fin: 1e6, hb: 1, lk: 3, n: 1, ds: 9, bl: 1, of: 1, dn: 1 };
+function okS(m) {   // pacote do carro do outro (20x por segundo)
+  if (!fin(m.ts) || ![m.x, m.y, m.h, m.vx, m.vy].every(fin) || Math.abs(m.x) > 1e5 || Math.abs(m.y) > 1e5 || Math.hypot(m.vx, m.vy) > 400) return false;
+  for (const k in S_NUM) m[k] = num(m[k], -S_NUM[k], S_NUM[k]);
+  if (!nums(m.tt, 4)) m.tt = [20, 20, 20, 20];
+  if (m.z != null && ![m.z, m.pp, m.pr].every(fin)) delete m.z;
+  if (m.tq != null && !(nums(m.tq, 4) && fin(m.tz))) delete m.tq;
+  if (m.tr != null && !(Array.isArray(m.tr) ? m.tr.every(q => nums(q)) : m.tr && fin(m.tr.c) && nums(m.tr.t) && (m.tr.n === 7 || m.tr.n === 8))) delete m.tr;
+  return true;
+}
+const OK_CFG = { omode: ['corrida', 'drift', 'livre'], hour: ['dia', 'tarde', 'noite'], weather: ['limpo', 'nublado', 'chuva', 'neblina'] };
+const okCfg = c => !!c && typeof c === 'object' && Object.keys(OK_CFG).every(k => OK_CFG[k].includes(c[k])) && typeof c.traffic === 'boolean';
 Net.on.message = m => {
+  if (!m || typeof m !== 'object') return;
+  if ((m.t === 'cfg' || m.t === 'start') && !okCfg(m.cfg)) return;
+  if (m.t === 's' && !okS(m)) return;
+  if (m.t === 'res') { m.total = num(m.total, -1e9, 1e9); m.fin = num(m.fin, 0, 1e6); }
   if (m.t === 'hello') {
-    const first = !state.peer; state.peer = { car: carDef(m.car).id, paint: m.paint | 0, col: m.col && okCol(m.col.c) != null ? { c: okCol(m.col.c), f: FINISH[m.col.f] ? m.col.f : null } : null };
+    const first = !state.peer; state.peer = { car: carDef(m.car).id, paint: Math.max(0, m.paint | 0), col: m.col && okCol(m.col.c) != null ? { c: okCol(m.col.c), f: FINISH[m.col.f] ? m.col.f : null } : null };
     if (m.ver !== VER) onStatus(`Versões diferentes (você ${VER}, o outro ${m.ver}). Atualizem a página (Ctrl+F5).`, 'err');
     else if (first) onStatus(Net.host ? `${carDef(m.car).name} entrou na sala ${Net.code}. É só acelerar!` : `Na sala ${Net.code}. Esperando a largada…`, 'ok');
     if (first) hello();
@@ -1290,7 +1310,14 @@ addEventListener('pointerdown', () => document.body.classList.remove('kb'));
       if (opt.quality !== 'minimo' && opt.quality !== 'baixo' && !store.get('softTried', false)) { store.set('softTried', true); store.set('quality', 'minimo'); location.reload(); return; }
     }
   } catch (e) { $('loading').innerHTML = '<b>Seu navegador não conseguiu iniciar o WebGL.</b><br>Tente atualizar o navegador ou ativar a aceleração de hardware.'; return; }
-  const [d] = await Promise.all([loadData(), world.loadCars(CARS, p => { $('loadBar').style.width = `${Math.round(p * 100)}%`; })]);
+  let d;
+  try { [d] = await Promise.all([loadData(), world.loadCars(CARS, p => { $('loadBar').style.width = `${Math.round(p * 100)}%`; })]); }
+  catch (e) {   // algum arquivo não baixou (internet caiu ou oscilou): avisa em vez de deixar a barra parada
+    console.error('PILOTAR: falha ao carregar', e);
+    $('loading').innerHTML = '<b>Não deu para baixar os carros.</b><br>Confira a internet e tente de novo.<br><button id="loadRetry" style="margin-top:12px;padding:10px 18px;border-radius:10px;border:1px solid var(--amber);background:transparent;color:var(--amber);font-weight:700">Tentar de novo</button>';
+    $('loadRetry').onclick = () => location.reload();
+    return;
+  }
   data = d;
   $('dataInfo').textContent = data.demo ? 'Circuito Contribuições com dados de exemplo.' : `Circuito Contribuições com ${data.total ?? ''} contribuições reais de @RaphaLima38.`;
   adminSync(); buildTracks(); demoStart(); world.initShowroom();

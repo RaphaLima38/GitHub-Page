@@ -168,7 +168,9 @@ export class World {
         this.templates[d.id] = this.prepModel(heroModel(F, d.fid), d);
       }
     }).catch(e => { console.warn('frota', e); this.fleet = null; this.fleetDefs = []; for (let i = defs.length - 1; i >= 0; i--) if (defs[i].fid) defs.splice(i, 1); });
-    await Promise.all(defs.filter(d => d.model).map(d => loader.loadAsync(d.model, e => tell(defs.indexOf(d), e)).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })).concat(fleet));
+    // (rede ruim: tenta cada modelo até 3 vezes; se ainda falhar, o erro sobe e o main.js mostra o aviso com "Tentar de novo")
+    const get = (d, n = 3) => loader.loadAsync(d.model, e => tell(defs.indexOf(d), e)).catch(e => { if (--n <= 0) throw new Error(`modelo ${d.model}: ${e && e.message || e}`); return new Promise(r => setTimeout(r, 800)).then(() => get(d, n)); });
+    await Promise.all(defs.filter(d => d.model).map(d => get(d).then(g => { this.templates[d.id] = this.prepModel(g.scene, d); })).concat(fleet));
   }
   // ajustes de material feitos uma vez por modelo (vidro sem transmissão, luzes)
   prepModel(model, d) {
